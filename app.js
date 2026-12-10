@@ -1,5 +1,5 @@
 /* WhatsHome frontend. Point API_URL at the deployed Apps Script web app. */
-const API_URL = "";
+const API_URL = "https://script.google.com/macros/s/AKfycbxeE9dKBWncjg1C6abQSRMjzyxPEyuHr4XkN-tQhivRpSGMrm6D6dprBkPxkilAvyKg7w/exec";
 const DEMO = !API_URL;
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
