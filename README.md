@@ -9,13 +9,13 @@ La arquitectura usa únicamente servicios con opciones gratuitas: GitHub Pages, 
 ## Contenido
 
 - `index.html`, `styles.css`, `app.js`: sitio público adaptable a móvil, registro de clientes, panel administrativo, cuenta regresiva, tres ruletas de demostración y pantalla del sorteo oficial.
-- `Apps-Script/Code.gs`: API, preparación de pestañas, administración, asignación de boletos, enlaces individuales y registro del sorteo.
+- `Code.gs`: API, preparación de pestañas, administración, asignación de boletos, enlaces individuales y registro del sorteo.
 
 ## Preparar Google Sheets y Apps Script
 
 1. Crea una hoja de cálculo de Google nueva con tu cuenta.
-2. Abre **Extensiones → Apps Script** y pega el contenido de `Apps-Script/Code.gs` en `Code.gs`.
-3. Guarda y ejecuta `setupWhatsHome` desde el editor. Autoriza el acceso a la hoja. Cuando la hoja esté abierta, también puedes usar el menú **WhatsHome Rifas → Preparar / revisar sistema**.
+2. Abre **Extensiones → Apps Script** y revisa el archivo `Code.gs` del repositorio.
+3. Guarda y ejecuta `setupWhatsHome` desde el editor. Autoriza el acceso a la hoja vinculada. Cuando la hoja esté abierta, también puedes usar el menú **WhatsHome Rifas → Preparar / revisar sistema**.
 4. En el cuadro de diálogo crea una clave administrativa de al menos 12 caracteres. Se conserva en las propiedades privadas del proyecto Apps Script. No la pongas en el código del sitio ni en una hoja pública.
 5. En Apps Script abre **Implementar → Nueva implementación → Aplicación web**. Ejecuta como tú y permite el acceso a cualquier usuario para que funcione desde GitHub Pages. La API valida las operaciones privadas mediante la clave del panel.
 6. Copia la URL que termina en `/exec`.
