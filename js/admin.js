@@ -307,13 +307,17 @@
           (c.notas ? '<div class="tarjeta" style="margin-top:10px"><b>Observaciones</b><p class="small">' + esc(c.notas) + '</p></div>' : '') +
           '<div class="pila-s" style="margin-top:16px"><button class="btn claro bloque" data-acc="nuevoEnlace">Generar enlace nuevo (revoca el actual)</button>' +
           '<button class="btn claro bloque" data-acc="acceso">' + (c.acceso === 'activo' ? 'Desactivar acceso al portal' : 'Reactivar acceso al portal') + '</button>' +
-          '<button class="btn claro bloque" data-acc="estado">' + (c.estado === 'activo' ? 'Desactivar cliente' : 'Reactivar cliente') + '</button>' +
-          '<button class="btn peligro bloque" data-acc="eliminar">Eliminar cliente</button></div>';
+          '<button class="btn claro bloque" data-acc="estado">' + (c.estado === 'activo' ? 'Desactivar cliente' : 'Reactivar cliente') + '</button></div>';
       };
       A.vista().innerHTML = '<div class="tarjeta"><div class="fila"><span class="avatar" style="width:56px;height:56px;font-size:20px">' + esc(W.iniciales(c.nombre)) + '</span><div class="crece"><h2>' + esc(c.nombre) + '</h2><p class="small muted" style="margin:2px 0 0">' + esc(c.telefono || 'Sin teléfono') + (c.correo ? ' · ' + esc(c.correo) : '') + '</p><div class="fila envolver" style="gap:6px;margin-top:6px">' + A.chipEstado(c.estado) + (c.acceso !== 'activo' ? '<span class="chip ambar">Acceso desactivado</span>' : '') + (c.segmentos || []).map(function (s) { return '<span class="chip rojo">' + esc(s) + '</span>'; }).join('') + '</div></div></div>' +
         '<div class="grid2" style="margin-top:14px"><div class="kpi" style="box-shadow:none;background:var(--papel)"><b>' + W.num(c.saldo) + '</b><span>Puntos disponibles</span></div><div class="kpi" style="box-shadow:none;background:var(--papel)"><b>' + r.boletos.filter(function (b) { return b.estado === 'activo'; }).length + '</b><span>Boletos activos</span></div></div>' +
         '<p class="tiny muted" style="margin:8px 0 0">Acumulado: ' + W.num(c.acumulado) + ' · Canjeado: ' + W.num(c.canjeado) + ' · Cliente desde ' + W.fecha(c.creado) + '</p></div>' +
-        '<div class="grid2" style="margin-top:12px"><button class="btn verde" data-acc="compartir">' + W.icono('enlace') + ' Enlace</button><button class="btn rojo" data-acc="vender">' + W.icono('bolsa') + ' Compra</button><button class="btn claro" data-acc="puntos">' + W.icono('puntos') + ' Puntos</button><button class="btn claro" data-acc="boletos">' + W.icono('boleto') + ' Boletos</button><button class="btn claro" data-acc="actividad">' + W.icono('actividad') + ' Actividad</button><button class="btn claro" data-acc="editar">' + W.icono('editar') + ' Editar</button></div>' +
+        '<div class="grid2" style="margin-top:12px"><button class="btn verde" data-acc="compartir">' + W.icono('enlace') + ' Enlace</button><button class="btn rojo" data-acc="vender">' + W.icono('bolsa') + ' Compra</button></div>' +
+        '<div class="tarjeta" style="margin-top:12px"><b>Control del cliente</b><div class="grid2" style="margin-top:10px">' +
+        '<button class="btn claro" data-acc="puntos">' + W.icono('mas2') + ' Sumar puntos</button><button class="btn claro" data-acc="quitarPuntos">' + W.icono('menos') + ' Quitar puntos</button>' +
+        '<button class="btn claro" data-acc="boletos">' + W.icono('mas2') + ' Dar boletos</button><button class="btn claro" data-acc="quitarBoletos">' + W.icono('menos') + ' Quitar boletos</button>' +
+        '<button class="btn claro" data-acc="editar">' + W.icono('editar') + ' Editar datos</button><button class="btn claro" data-acc="actividad">' + W.icono('actividad') + ' Actividad</button></div>' +
+        '<button class="btn peligro bloque" style="margin-top:10px" data-acc="eliminar">' + W.icono('basura') + ' Eliminar cliente</button></div>' +
         '<div class="segmentado" style="margin-top:16px" data-tabs><button data-t="compras" class="activo">Compras</button><button data-t="puntos">Puntos</button><button data-t="boletos">Boletos</button><button data-t="mas">Más</button></div><div data-tab style="margin-top:12px"></div>';
       pintarTab();
       A.vista().onclick = function (ev) {
@@ -325,26 +329,73 @@
         if (k === 'compartir') A.compartirCliente(c);
         else if (k === 'vender') { A.clienteVenta = c; A.ir('vender'); }
         else if (k === 'editar') A.editarCliente(c).then(function (x) { if (x) A.recargar(); });
-        else if (k === 'puntos') A.ajustarPuntos(c).then(function (x) { if (x) A.recargar(); });
+        else if (k === 'puntos') A.ajustarPuntos(c, 'sumar').then(function (x) { if (x) A.recargar(); });
+        else if (k === 'quitarPuntos') A.ajustarPuntos(c, 'quitar').then(function (x) { if (x) A.recargar(); });
+        else if (k === 'quitarBoletos') A.quitarBoletos(c, r.boletos).then(function (x) { if (x) A.recargar(); });
         else if (k === 'boletos') A.darBoletos(c).then(function (x) { if (x) A.recargar(); });
         else if (k === 'actividad') A.registrarActividad(c).then(function (x) { if (x) A.recargar(); });
         else if (k === 'nuevoEnlace') W.confirmar('Generar enlace nuevo', 'El enlace actual dejará de funcionar. El historial del cliente se conserva. Después envíale el enlace nuevo.', { campo: 'Motivo', boton: 'Generar' }).then(function (m) { if (m) W.api('clientes.enlace', { id: c.id, op: 'nuevo', motivo: m }).then(function (x) { W.avisar('Enlace nuevo listo', 'exito'); A.compartirCliente(x); A.recargar(); }).catch(function (e) { W.avisar(e.message, 'error'); }); });
         else if (k === 'acceso') W.api('clientes.enlace', { id: c.id, op: c.acceso === 'activo' ? 'desactivar' : 'activar' }).then(function () { W.avisar('Acceso actualizado', 'exito'); A.recargar(); }).catch(function (e) { W.avisar(e.message, 'error'); });
         else if (k === 'estado') W.confirmar(c.estado === 'activo' ? 'Desactivar cliente' : 'Reactivar cliente', c.estado === 'activo' ? 'No podrás registrarle compras mientras esté inactivo y su portal dejará de abrir. Su historial se conserva.' : 'El cliente volverá a estar activo.').then(function (s) { if (s) W.api('clientes.estado', { id: c.id, estado: c.estado === 'activo' ? 'inactivo' : 'activo' }).then(function () { A.recargar(); }).catch(function (e) { W.avisar(e.message, 'error'); }); });
-        else if (k === 'eliminar') W.confirmar('Eliminar cliente', 'Si el cliente tiene compras, puntos o boletos, se archivará (su historial se conserva) y su enlace quedará revocado. Si no tiene historial se eliminará.', { peligro: true, boton: 'Eliminar' }).then(function (s) { if (s) W.api('clientes.eliminar', { id: c.id }).then(function (x) { W.avisar(x.archivado ? 'Cliente archivado' : 'Cliente eliminado', 'exito'); A.ir('clientes'); }).catch(function (e) { W.avisar(e.message, 'error'); }); });
+        else if (k === 'eliminar') W.confirmar('Eliminar a ' + c.nombre, 'Desaparecerá de tu lista de clientes y su enlace dejará de funcionar. Sus números en sorteos que aún no se realizan quedarán libres. Si tenía compras, su historial se guarda en reportes y auditoría.', { peligro: true, boton: 'Eliminar' }).then(function (s) { if (s) W.api('clientes.eliminar', { id: c.id }).then(function (x) { W.avisar('Cliente eliminado' + (x.liberados ? ' · ' + x.liberados + ' número(s) liberado(s)' : ''), 'exito'); A.ir('clientes'); }).catch(function (e) { W.avisar(e.message, 'error'); }); });
       };
     });
   };
-  A.ajustarPuntos = function (c) {
+  A.ajustarPuntos = function (c, modo) {
+    var quitar = modo === 'quitar';
     return new Promise(function (ok) {
       var hecho = false;
-      var h = W.hoja('Puntos de ' + c.nombre.split(' ')[0], '<form class="pila"><p class="small muted">Saldo actual: <b>' + W.num(c.saldo) + '</b> puntos</p>' +
-        A.campo('Tipo', A.select('tipo', [['bono', 'Bonificación'], ['promocion', 'Promoción'], ['ajuste', 'Ajuste / corrección']], 'bono')) +
-        A.campo('Puntos', A.input('puntos', '', 'number', 'inputmode="numeric" step="1" required'), 'Usa un número negativo para descontar (por ejemplo -50).') +
-        A.campo('Motivo', A.input('concepto', '', 'text', 'maxlength="200" required')) + '</form>', { pie: '<button class="btn rojo bloque" data-ok>Aplicar</button>', alCerrar: function () { ok(hecho); } });
+      var h = W.hoja((quitar ? 'Quitar puntos a ' : 'Sumar puntos a ') + c.nombre.split(' ')[0], '<form class="pila"><p class="small muted">Saldo actual: <b>' + W.num(c.saldo) + '</b> puntos</p>' +
+        (quitar ? '' : A.campo('Tipo', A.select('tipo', [['bono', 'Bonificación'], ['promocion', 'Promoción'], ['ajuste', 'Ajuste / corrección']], 'bono'))) +
+        A.campo(quitar ? 'Puntos a quitar' : 'Puntos a sumar', A.input('puntos', '', 'number', 'inputmode="numeric" min="1" step="1" required') + (quitar && c.saldo > 0 ? '<button type="button" class="btn claro" style="margin-top:8px" data-todos>Quitar todos (' + W.num(c.saldo) + ')</button>' : '')) +
+        A.campo('Motivo', A.input('concepto', '', 'text', 'maxlength="200" required placeholder="' + (quitar ? 'Ej. corrección de captura' : 'Ej. regalo de cumpleaños') + '"'), 'Queda guardado en el historial de puntos.') + '</form>',
+        { pie: '<button class="btn ' + (quitar ? 'peligro' : 'rojo') + ' bloque" data-ok>' + (quitar ? 'Quitar puntos' : 'Sumar puntos') + '</button>', alCerrar: function () { ok(hecho); } });
+      var f = h.el.querySelector('form');
+      var t = h.el.querySelector('[data-todos]'); if (t) t.onclick = function () { f.puntos.value = c.saldo; };
       h.el.querySelector('[data-ok]').onclick = function () {
-        var d = A.valores(h.el.querySelector('form')); d.clienteId = c.id;
+        var d = A.valores(f); d.clienteId = c.id;
+        var n = Math.abs(Math.round(Number(d.puntos) || 0));
+        if (!n) return W.avisar('Escribe cuántos puntos.', 'error');
+        if (!d.concepto) return W.avisar('Escribe el motivo.', 'error');
+        d.puntos = quitar ? -n : n; if (quitar) d.tipo = 'ajuste';
         W.ocupado(this, function () { return W.api('puntos.ajuste', d).then(function (r) { hecho = true; W.avisar('Saldo nuevo: ' + W.num(r.saldo.saldo) + ' puntos', 'exito'); h.cerrar(); }).catch(function (e) { W.avisar(e.message, 'error'); }); });
+      };
+    });
+  };
+  /** Quitar varios boletos a la vez: se cancelan, el número queda libre y se pueden devolver los puntos. */
+  A.quitarBoletos = function (c, boletos) {
+    return new Promise(function (ok) {
+      var activos = (boletos || []).filter(function (b) { return b.estado === 'activo' && !b.ganador; });
+      if (!activos.length) { W.avisar('No tiene boletos activos para quitar.', 'info'); return ok(false); }
+      var por = {}; activos.forEach(function (b) { (por[b.sorteo] = por[b.sorteo] || []).push(b); });
+      var hecho = false, sel = {};
+      var h = W.hoja('Quitar boletos a ' + c.nombre.split(' ')[0], '<div class="pila"><p class="small muted">Toca los boletos que quieres quitar. El número quedará libre para otra persona.</p>' +
+        Object.keys(por).map(function (k) { return '<div class="tarjeta"><div class="fila"><b class="crece">' + esc(k) + '</b><button type="button" class="btn claro" style="min-height:34px;padding:4px 10px" data-todos="' + esc(k) + '">Todos</button></div><div class="boletos" style="margin-top:10px">' + por[k].map(function (b) { return '<button type="button" class="boleto" data-b="' + b.id + '">' + esc(b.numero) + '</button>'; }).join('') + '</div></div>'; }).join('') +
+        '<label class="fila" style="gap:8px"><input type="checkbox" data-reint checked> <span class="small">Devolver los puntos que costaron (si fueron canjeados)</span></label>' +
+        A.campo('Motivo', A.input('motivo', '', 'text', 'maxlength="200" placeholder="Ej. no pagó, cambio de número"'), 'Queda en la auditoría.') + '</div>',
+        { pie: '<button class="btn peligro bloque" data-ok disabled>Quitar boletos</button>', alCerrar: function () { ok(hecho); } });
+      var btn = h.el.querySelector('[data-ok]');
+      var pintar = function () {
+        h.el.querySelectorAll('[data-b]').forEach(function (x) { var on = !!sel[x.dataset.b]; x.classList.toggle('cancelado', on); x.setAttribute('aria-pressed', on); });
+        var n = Object.keys(sel).length; btn.disabled = !n; btn.textContent = n ? 'Quitar ' + n + ' boleto' + (n > 1 ? 's' : '') : 'Quitar boletos';
+      };
+      h.cuerpo.onclick = function (ev) {
+        var b = ev.target.closest('[data-b]'); if (b) { if (sel[b.dataset.b]) delete sel[b.dataset.b]; else sel[b.dataset.b] = true; return pintar(); }
+        var t = ev.target.closest('[data-todos]'); if (t) { var lista = por[t.dataset.todos], todos = lista.every(function (x) { return sel[x.id]; }); lista.forEach(function (x) { if (todos) delete sel[x.id]; else sel[x.id] = true; }); pintar(); }
+      };
+      btn.onclick = function () {
+        var ids = Object.keys(sel), motivo = h.el.querySelector('[name=motivo]').value.trim(), reint = h.el.querySelector('[data-reint]').checked;
+        if (!motivo) return W.avisar('Escribe el motivo.', 'error');
+        W.ocupado(this, function () {
+          var hechos = 0, puntos = 0, errores = [];
+          return ids.reduce(function (p, id) {
+            return p.then(function () { return W.api('boletos.cancelar', { id: id, reintegrar: reint, motivo: motivo }).then(function (r) { hechos++; puntos += r.reintegro || 0; delete sel[id]; }).catch(function (e) { errores.push(e.message); }); });
+          }, Promise.resolve()).then(function () {
+            if (hechos) hecho = true;
+            if (errores.length) { setTimeout(pintar, 0); W.avisar(hechos + ' quitado(s). No se pudo: ' + errores[0], 'error'); h.el.querySelectorAll('[data-b]').forEach(function (x) { if (!sel[x.dataset.b] && ids.indexOf(x.dataset.b) >= 0) x.remove(); }); pintar(); return; }
+            W.avisar(hechos + ' boleto' + (hechos > 1 ? 's' : '') + ' quitado' + (hechos > 1 ? 's' : '') + (puntos ? ' y ' + W.num(puntos) + ' puntos devueltos' : ''), 'exito'); h.cerrar();
+          });
+        });
       };
     });
   };

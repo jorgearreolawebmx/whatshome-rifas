@@ -140,9 +140,13 @@ function eliminarCliente_(ctx, d) {
     var c = requerido_('clientes', d.id, 'No se encontró el cliente.');
     var tieneHistorial = filas_('compras').some(function (x) { return x.clienteId === c.id; }) || filas_('movimientos').some(function (x) { return x.clienteId === c.id; }) || filas_('boletos').some(function (x) { return x.clienteId === c.id; });
     if (tieneHistorial) {
+      // Sus números en sorteos sin resultado quedan libres y sus solicitudes pendientes se rechazan.
+      var sorteos = porId_(filas_('sorteos')), liberados = 0, rechazadas = 0;
+      filas_('boletos').filter(function (b) { return b.clienteId === c.id && b.estado === 'activo' && sorteos[b.sorteoId] && !sorteos[b.sorteoId].resultado; }).forEach(function (b) { actualizar_('boletos', b, { estado: 'cancelado', cancelado: ahoraIso_() }); liberados++; });
+      filas_('canjes').filter(function (x) { return x.clienteId === c.id && x.estado === 'pendiente'; }).forEach(function (x) { actualizar_('canjes', x, { estado: 'rechazado', resuelto: ahoraIso_(), usuario: ctx.usuario.id, nota: 'Cliente eliminado' }); rechazadas++; });
       actualizar_('clientes', c, { estado: 'eliminado', acceso: 'revocado', actualizado: ahoraIso_() });
-      auditar_(ctx.usuario.id, 'archivar-cliente', 'clientes', c.id, 'Tenía historial: se archivó y se revocó su enlace');
-      return { archivado: true };
+      auditar_(ctx.usuario.id, 'archivar-cliente', 'clientes', c.id, { nota: 'Tenía historial: se archivó y se revocó su enlace', boletosLiberados: liberados, solicitudesRechazadas: rechazadas });
+      return { archivado: true, liberados: liberados };
     }
     filas_('enlaces').filter(function (e) { return e.clienteId === c.id; }).forEach(function (e) { actualizar_('enlaces', e, { estado: 'revocado', revocado: ahoraIso_(), motivo: 'Cliente eliminado' }); });
     borrarFilas_('clientes', [c]);
@@ -532,6 +536,10 @@ function ajustePuntos_(ctx, d) {
     if (!puntos) throw new Error('Los puntos no pueden ser cero.');
     var tipo = ['ajuste', 'bono', 'promocion'].indexOf(d.tipo) >= 0 ? d.tipo : 'ajuste';
     var concepto = texto_(d.concepto, 200, 'Escribe el motivo.');
+    if (puntos < 0) {
+      var libre = saldo_(c.id).saldo - puntosReservados_(c.id);
+      if (libre + puntos < 0) throw new Error(libre > 0 ? 'Solo tiene ' + libre + ' puntos disponibles; puedes quitar como máximo ' + libre + '.' : 'No tiene puntos disponibles para quitar.');
+    }
     var m = movimiento_(c.id, tipo, puntos, concepto, 'manual', '', ctx.usuario.id, d.prueba);
     auditar_(ctx.usuario.id, 'ajuste-puntos', 'movimientos', m.id, { cliente: c.id, puntos: puntos, concepto: concepto });
     return { saldo: saldo_(c.id) };

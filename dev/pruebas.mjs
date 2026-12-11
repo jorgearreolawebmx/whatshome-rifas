@@ -306,5 +306,28 @@ await prueba('recuperación controlada con código de la hoja', async () => {
 await prueba('respaldo manual en Drive', async () => { datos(await A('respaldos.crear', {})); cierto(datos(await A('respaldos.listar', {})).length >= 1); });
 await prueba('inicio (resumen) responde', async () => { const r = datos(await post('resumen', {}, S)); cierto(r.clientes === 3, 'clientes ' + r.clientes); });
 
+await prueba('control de Mari: sumar y quitar puntos sin dejar saldo negativo', async () => {
+  const d = datos(await A('clientes.guardar', { nombre: 'Dora Prueba', telefono: '2289990001' }));
+  datos(await A('puntos.ajuste', { clienteId: d.id, puntos: 80, tipo: 'bono', concepto: 'Regalo' }));
+  falla(await A('puntos.ajuste', { clienteId: d.id, puntos: -81, concepto: 'Corrección' }), /como máximo 80/);
+  const r = datos(await A('puntos.ajuste', { clienteId: d.id, puntos: -30, concepto: 'Corrección' }));
+  cierto(r.saldo.saldo === 50, 'saldo ' + r.saldo.saldo);
+  falla(await A('puntos.ajuste', { clienteId: d.id, puntos: 0, concepto: 'x' }), /cero/);
+});
+await prueba('eliminar cliente libera sus números y rechaza sus solicitudes', async () => {
+  const e = datos(await A('clientes.guardar', { nombre: 'Elsa Prueba', telefono: '2289990002' }));
+  datos(await A('boletos.asignar', { sorteoId: rifa.id, clienteId: e.id, numeros: ['40', '41'], origen: 'promocion' }));
+  datos(await A('puntos.ajuste', { clienteId: e.id, puntos: 10, concepto: 'Para canje' }));
+  datos(await post('portal.canje', { t: e.token, sorteoId: rifa.id, numeros: ['42'] }, null, op()));
+  const x = datos(await A('clientes.eliminar', { id: e.id }));
+  cierto(x.archivado && x.liberados === 2, 'liberados ' + x.liberados);
+  const ta = datos(await A('sorteos.tablero', { id: rifa.id }));
+  cierto(![40, 41].some((n) => ta.ocupados.some((o) => o.n === n)) && !(ta.apartados || []).some((o) => (o.n || o) === 42), 'los números siguen ocupados');
+  cierto(!datos(await A('canjes.listar', { estado: 'pendiente' })).some((c) => c.clienteId === e.id), 'solicitud pendiente sin rechazar');
+  falla(await get({ accion: 'portal', t: e.token }), /enlace|acceso/i);
+  const lc = datos(await A('clientes.listar', {})); const arr = Array.isArray(lc) ? lc : Object.values(lc).find(Array.isArray);
+  cierto(arr && !arr.some((c) => c.id === e.id), 'sigue en la lista');
+});
+
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
 process.exit(fallos ? 1 : 0);
