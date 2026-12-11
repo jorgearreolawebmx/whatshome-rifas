@@ -240,7 +240,7 @@
       lista.innerHTML = W.cargandoHtml();
       return W.api('canjes.listar', { estado: estado }).then(function (r) {
         lista._r = r;
-        lista.innerHTML = r.length ? '<div class="lista">' + r.map(function (x, i) { return '<div class="item" style="flex-wrap:wrap"><span class="crece"><b>' + esc(x.cliente) + '</b> · ' + x.cantidad + ' boleto(s)<br><span class="small muted">' + esc(x.sorteo) + ' · ' + W.num(x.puntos) + ' pts · ' + W.relativa(x.creado) + (x.estado === 'pendiente' ? ' · saldo ' + W.num(x.saldo) : '') + '</span></span>' + A.chipEstado(x.estado) + (x.estado === 'pendiente' ? '<span class="grid2" style="width:100%;margin-top:8px"><button class="btn peligro chico" data-no="' + i + '">Rechazar</button><button class="btn verde chico" data-si="' + i + '">Aprobar</button></span>' : '') + '</div>'; }).join('') + '</div>' : W.vacioHtml(estado === 'pendiente' ? 'No hay solicitudes pendientes' : 'Sin registros', 'Las solicitudes llegan desde el portal de los clientes cuando el sorteo usa “aprobación”.');
+        lista.innerHTML = r.length ? '<div class="lista">' + r.map(function (x, i) { return '<div class="item" style="flex-wrap:wrap"><span class="crece"><b>' + esc(x.cliente) + '</b> · ' + x.cantidad + ' boleto(s)' + (x.numeros && x.numeros.length ? ' · números <b>' + x.numeros.join(', ') + '</b>' : '') + '<br><span class="small muted">' + esc(x.sorteo) + ' · ' + W.num(x.puntos) + ' pts · ' + W.relativa(x.creado) + (x.estado === 'pendiente' ? ' · saldo ' + W.num(x.saldo) : '') + '</span></span>' + A.chipEstado(x.estado) + (x.estado === 'pendiente' ? '<span class="grid2" style="width:100%;margin-top:8px"><button class="btn peligro chico" data-no="' + i + '">Rechazar</button><button class="btn verde chico" data-si="' + i + '">Aprobar</button></span>' : '') + '</div>'; }).join('') + '</div>' : W.vacioHtml(estado === 'pendiente' ? 'No hay solicitudes pendientes' : 'Sin registros', 'Las solicitudes llegan desde el portal de los clientes cuando el sorteo usa “aprobación”.');
       });
     };
     activarFiltros(A.vista(), function (f) { estado = f; cargar(); });
@@ -264,15 +264,22 @@
           '<button type="button" class="tarjeta plana fila" style="width:100%;text-align:left" data-cli>' + (cliente ? '<b class="crece">' + esc(cliente.nombre) + '</b><span class="small">' + W.num(cliente.saldo) + ' pts</span>' : '<b class="crece">Elegir cliente</b>') + '</button>' +
           A.campo('Sorteo', A.select('sorteoId', sorteos.map(function (s) { return [s.id, s.titulo + (s.costoPuntos ? ' · ' + s.costoPuntos + ' pts c/u' : '')]; }))) +
           A.campo('Cantidad de boletos', A.input('cantidad', 1, 'number', 'inputmode="numeric" min="1" step="1"')) +
+          '<button type="button" class="btn claro bloque" data-nums>' + W.icono('boleto') + ' Elegir números en el tablero</button><p class="small" data-elegidos></p>' +
           (canje ? '<p class="small" data-costo></p>' : A.campo('Tipo', A.select('origen', [['manual', 'Otorgado manualmente'], ['promocion', 'Promocional']])) + A.campo('Motivo', A.input('motivo', '', 'text', 'maxlength="200" placeholder="Cumpleaños, dinámica, cortesía…"'))) + '</form>',
           { pie: '<button class="btn rojo bloque" data-ok>' + (canje ? 'Canjear' : 'Asignar boletos') + '</button>', alCerrar: function () { ok(hecho); } });
         var f = h.el.querySelector('form');
         var costo = function () { var c = h.el.querySelector('[data-costo]'); if (!c) return; var s = sorteos.filter(function (x) { return x.id === f.sorteoId.value; })[0]; c.innerHTML = s.costoPuntos ? 'Costo: <b>' + W.num(s.costoPuntos * (Number(f.cantidad.value) || 0)) + '</b> puntos' + (cliente ? ' · saldo ' + W.num(cliente.saldo) : '') : 'Este sorteo no permite canjear puntos.'; };
-        f.sorteoId.onchange = costo; f.cantidad.oninput = costo; costo();
+        var numeros = null;
+        var pintarNums = function () { h.el.querySelector('[data-elegidos]').innerHTML = numeros ? 'Números elegidos: <b>' + numeros.join(', ') + '</b>' : 'Si no eliges, el sistema asigna números libres al azar.'; };
+        f.sorteoId.onchange = function () { numeros = null; pintarNums(); costo(); }; f.cantidad.oninput = function () { numeros = null; pintarNums(); costo(); }; costo(); pintarNums();
+        h.el.querySelector('[data-nums]').onclick = function () {
+          var cant = Math.max(1, Number(f.cantidad.value) || 1), sx = sorteos.filter(function (x) { return x.id === f.sorteoId.value; })[0];
+          A.elegirNumeros(sx.id, cant, 'Elige ' + cant + ' número' + (cant > 1 ? 's' : '')).then(function (n) { if (n) { numeros = n.map(function (k) { return W.numeroTxt(k, String(sx.totalBoletos).length); }); f.cantidad.value = n.length; pintarNums(); costo(); } });
+        };
         h.el.querySelector('[data-cli]').onclick = function () { A.elegirCliente().then(function (c) { if (c) { cliente = c; h.el.querySelector('[data-cli]').innerHTML = '<b class="crece">' + esc(c.nombre) + '</b><span class="small">' + W.num(c.saldo) + ' pts</span>'; costo(); } }); };
         h.el.querySelector('[data-ok]').onclick = function () {
           if (!cliente) return W.avisar('Elige un cliente.', 'error');
-          var d = A.valores(f); d.clienteId = cliente.id;
+          var d = A.valores(f); d.clienteId = cliente.id; if (numeros) d.numeros = numeros;
           W.ocupado(this, function () { return W.api(canje ? 'canjes.crear' : 'boletos.asignar', d).then(function (r) { hecho = true; W.avisar('Boletos: ' + r.numeros.join(', '), 'exito', 6000); h.cerrar(); }).catch(err); });
         };
       });
@@ -329,10 +336,11 @@
       '<div class="kpis"><div class="kpi"><b>' + W.num(s.asignados) + '</b><span>Boletos asignados</span></div><div class="kpi"><b>' + W.num(s.disponibles) + '</b><span>Disponibles</span></div><div class="kpi"><b>' + s.participantes + '</b><span>Participantes</span></div><div class="kpi"><b>' + (s.costoPuntos || '—') + '</b><span>Pts por boleto</span></div></div>' +
       (s.resultado ? '<div class="tarjeta"><b>Resultado oficial</b>' + s.resultado.ganadores.map(function (g) { return '<p class="small">' + esc(g.premio) + ': boleto <b>' + esc(g.numero) + '</b> · ' + esc(g.nombre) + '</p>'; }).join('') + '<p class="tiny muted">' + W.fecha(s.resultado.fecha, true) + ' · ' + s.resultado.participantes + ' boletos participaron · ' + esc(s.resultado.metodo) + '</p></div>' : '') +
       (!s.resultado && ['publicado', 'cerrado', 'pausado'].indexOf(s.estado) >= 0 ? (llego ? '<button class="btn rojo bloque" data-sortear>' + W.icono('sorteo') + ' Realizar sorteo oficial</button>' : '<p class="small muted centro">El botón para realizar el sorteo aparece cuando llegue la fecha y hora.</p>') : '') +
-      '<div class="grid2">' + botones.map(function (b) { return '<button class="btn ' + b[2] + '" data-estado="' + b[0] + '">' + b[1] + '</button>'; }).join('') + (s.resultado ? '' : '<button class="btn claro" data-editar>Editar</button>') + '<button class="btn claro" data-part>Participantes</button></div><div data-lista></div></div>', { completa: true });
+      '<div class="grid2">' + botones.map(function (b) { return '<button class="btn ' + b[2] + '" data-estado="' + b[0] + '">' + b[1] + '</button>'; }).join('') + (s.resultado ? '' : '<button class="btn claro" data-editar>Editar</button>') + '<button class="btn claro" data-part>Participantes</button></div>' + (s.resultado ? '' : '<button class="btn rojo bloque" data-tablero>' + W.icono('boleto') + ' Tablero de números</button>') + '<div data-lista></div></div>', { completa: true });
     h.el.onclick = function (ev) {
       var b = ev.target.closest('button'); if (!b) return;
       if (b.hasAttribute('data-editar')) { h.cerrar(); return editarSorteo(s, recargar); }
+      if (b.hasAttribute("data-tablero")) { h.cerrar(); A.tablero(s); return; }
       if (b.hasAttribute('data-part')) {
         var l = h.el.querySelector('[data-lista]'); l.innerHTML = W.cargandoHtml();
         return W.api('sorteos.participantes', { id: s.id }).then(function (p) { l.innerHTML = p.length ? '<div class="lista">' + p.map(function (x) { return '<div class="item" style="display:block"><b>' + esc(x.nombre) + '</b> <span class="small muted">' + x.boletos.filter(function (b2) { return b2.estado === 'activo'; }).length + ' activos</span><div class="boletos" style="margin-top:6px">' + x.boletos.map(function (b2) { return '<span class="boleto ' + (b2.estado !== 'activo' ? 'cancelado' : '') + (b2.ganador ? ' ganador' : '') + '">' + esc(b2.numero) + '</span>'; }).join('') + '</div></div>'; }).join('') + '</div>' : W.vacioHtml('Sin participantes', ''); }).catch(err);
@@ -566,5 +574,91 @@
     A.vista().querySelector('[data-mas]').onclick = function (ev) { if (ev.target.closest('button')) W.ocupado(ev.target.closest('button'), function () { return cargar(true); }); };
     pintarResp();
     return cargar();
+  };
+
+  /* ================= TABLERO DE NÚMEROS ================= */
+  A.telWhats = function (c) { var t = String((c && c.telefono) || '').replace(/\D/g, ''); return t.length === 10 ? '52' + t : t; };
+  /** Tablero completo de un sorteo: cada número con su dueña; asignar números elegidos y compartir los libres. */
+  A.tablero = function (sorteo) {
+    var h = W.hoja('Números · ' + sorteo.titulo, '<div data-t>' + W.cargandoHtml() + '</div>', { completa: true, pie: '<button class="btn claro" data-libres>' + W.icono('whatsapp') + ' Enviar libres</button><button class="btn rojo" data-asignar disabled>Asignar elegidos</button>' });
+    var t = null, tb = null, cont = h.el.querySelector('[data-t]'), btn = h.el.querySelector('[data-asignar]');
+    var cargar = function () {
+      cont.innerHTML = W.cargandoHtml();
+      return W.api('sorteos.tablero', { id: sorteo.id }).then(function (r) {
+        t = r;
+        tb = W.tablero(cont, r, {
+          alCambiar: function (sel) { btn.disabled = !sel.length; btn.textContent = sel.length ? 'Asignar ' + sel.length + ' número' + (sel.length > 1 ? 's' : '') : 'Asignar elegidos'; },
+          alOcupado: function (n, d) {
+            if (!d) return;
+            if (d.canjeId) return W.hoja('Número ' + W.numeroTxt(n, r.digitos), '<p><b>' + esc(d.nombre) + '</b> lo pidió en una solicitud de canje pendiente.</p><p class="small muted">Apruébala o recházala en Más → Canjes y boletos.</p>');
+            var origen = { compra: 'Por compra', canje: 'Canje de puntos', promocion: 'Promocional', manual: 'Asignado manualmente' }[d.origen] || d.origen;
+            var hh = W.hoja('Número ' + W.numeroTxt(n, r.digitos), '<div class="pila"><p style="font-size:18px"><b>' + esc(d.nombre) + '</b></p><p class="small muted">' + esc(origen) + '</p></div>',
+              { pie: '<button class="btn claro" data-ver>Ver cliente</button><button class="btn peligro" data-cancelar>Liberar número</button>' });
+            hh.el.querySelector('[data-ver]').onclick = function () { hh.cerrar(); h.cerrar(); A.ir('cliente/' + d.clienteId); };
+            hh.el.querySelector('[data-cancelar]').onclick = function () {
+              W.confirmar('Liberar el número ' + W.numeroTxt(n, r.digitos), 'Se cancela el boleto de ' + d.nombre + ' y el número queda libre para otra persona. Si lo canjeó con puntos, se le devuelven. Escribe el motivo.', { campo: 'Motivo', peligro: true, boton: 'Liberar' }).then(function (m) {
+                if (m) W.api('boletos.cancelar', { id: d.boletoId, reintegrar: true, motivo: m }).then(function (x) { W.avisar('Número liberado' + (x.reintegro ? ' y ' + x.reintegro + ' puntos devueltos' : ''), 'exito'); hh.cerrar(); cargar(); }).catch(err);
+              });
+            };
+          }
+        });
+        btn.disabled = true; btn.textContent = 'Asignar elegidos';
+      }).catch(function (e) { cont.innerHTML = W.vacioHtml('No se pudo cargar', e.message); });
+    };
+    btn.onclick = function () {
+      var sel = tb.seleccion(); if (!sel.length) return;
+      A.elegirCliente().then(function (c) { if (c) asignar(c, sel); });
+    };
+    var asignar = function (c, sel) {
+      var lista = tb.texto(sel), puede = t.costoPuntos > 0 && t.canjeModo !== 'ninguno';
+      var hh = W.hoja('Asignar a ' + c.nombre.split(' ')[0], '<form class="pila"><p>Números: <b>' + esc(lista) + '</b></p>' +
+        A.campo('¿Cómo los obtiene?', A.select('tipo', [['venta', 'Los pagó (venta de boleto)'], ['promocion', 'Regalo o promoción']].concat(puede ? [['canje', 'Canje con puntos (' + W.num(t.costoPuntos * sel.length) + ' pts, tiene ' + W.num(c.saldo) + ')']] : []))) +
+        A.campo('Nota (opcional)', A.input('motivo', '', 'text', 'maxlength="200" placeholder="Pagó en efectivo, transferencia…"')) + '</form>',
+        { pie: '<button class="btn rojo bloque" data-ok>Asignar ' + sel.length + ' número' + (sel.length > 1 ? 's' : '') + '</button>' });
+      var f = hh.el.querySelector('form');
+      hh.el.querySelector('[data-ok]').onclick = function () {
+        var tipo = f.tipo.value, motivo = f.motivo.value;
+        var llamada = tipo === 'canje' ? W.api('canjes.crear', { clienteId: c.id, sorteoId: t.sorteoId, numeros: sel })
+          : W.api('boletos.asignar', { clienteId: c.id, sorteoId: t.sorteoId, numeros: sel, origen: tipo === 'promocion' ? 'promocion' : 'manual', motivo: (tipo === 'venta' ? 'Venta de boleto' : 'Regalo') + (motivo ? ': ' + motivo : '') });
+        W.ocupado(this, function () {
+          return llamada.then(function (r) {
+            hh.cerrar();
+            var msg = 'Hola ' + c.nombre.split(' ')[0] + ', ya quedaron registrados tus números para ' + t.titulo + ': ' + r.numeros.join(', ') + ' 🎟️\nPuedes verlos y seguir la cuenta regresiva aquí: ' + A.enlaceCliente(c);
+            var ok = W.hoja('Números asignados', '<div class="pila centro"><p style="font-size:18px"><b>' + esc(c.nombre) + '</b></p><div class="boletos" style="justify-content:center">' + r.numeros.map(function (n) { return '<span class="boleto">' + esc(n) + '</span>'; }).join('') + '</div>' +
+              '<a class="btn verde bloque" target="_blank" rel="noopener" href="' + esc(W.whatsapp(A.telWhats(c), msg)) + '">' + W.icono('whatsapp') + ' Avisarle por WhatsApp</a></div>');
+            cargar();
+            return ok;
+          }).catch(function (e) { err(e); if (/ocupad/.test(e.message)) { hh.cerrar(); cargar(); } });
+        });
+      };
+    };
+    h.el.querySelector('[data-libres]').onclick = function () {
+      if (!t) return;
+      var oc = {}; t.ocupados.concat(t.apartados).forEach(function (o) { oc[o.n] = true; });
+      var libres = []; for (var n = 1; n <= t.total; n++) if (!oc[n]) libres.push(W.numeroTxt(n, t.digitos));
+      if (!libres.length) return W.avisar('Ya no hay números libres.', 'error');
+      var lista = libres.length > 400 ? libres.slice(0, 400).join(', ') + '… y ' + (libres.length - 400) + ' más' : libres.join(', ');
+      var texto = '🎟️ ' + t.titulo + '\nNúmeros disponibles (' + libres.length + '):\n' + lista + '\n\nDime cuáles quieres y te los aparto. También puedes verlos en tu enlace personal.';
+      A.elegirCliente().then(function (c) {
+        if (!c) return;
+        var link = W.whatsapp(A.telWhats(c), texto);
+        var hh = W.hoja('Enviar números libres', '<div class="pila"><div class="tarjeta plana small" style="white-space:pre-line;max-height:240px;overflow:auto">' + esc(texto) + '</div><a class="btn verde bloque" target="_blank" rel="noopener" href="' + esc(link) + '">' + W.icono('whatsapp') + ' Enviar a ' + esc(c.nombre.split(' ')[0]) + '</a><button class="btn claro bloque" data-copiar>' + W.icono('copiar') + ' Copiar texto</button></div>');
+        hh.el.querySelector('[data-copiar]').onclick = function () { W.copiar(texto).then(function () { W.avisar('Texto copiado', 'exito'); }); };
+      });
+    };
+    cargar();
+    return h;
+  };
+  /** Elegir exactamente `cantidad` números libres de un sorteo (para compras y entregas). Resuelve con la lista o null. */
+  A.elegirNumeros = function (sorteoId, cantidad, titulo) {
+    return new Promise(function (ok) {
+      var listo = null, tb = null;
+      var h = W.hoja(titulo || 'Elegir números', '<div data-t>' + W.cargandoHtml() + '</div>', { completa: true, pie: '<button class="btn rojo bloque" data-ok disabled>Elige ' + cantidad + ' número' + (cantidad > 1 ? 's' : '') + '</button>', alCerrar: function () { ok(listo); } });
+      var b = h.el.querySelector('[data-ok]');
+      W.api('sorteos.tablero', { id: sorteoId }).then(function (r) {
+        tb = W.tablero(h.el.querySelector('[data-t]'), r, { max: cantidad, alCambiar: function (sel) { b.disabled = sel.length !== cantidad; b.textContent = sel.length === cantidad ? 'Usar ' + tb.texto(sel) : 'Elige ' + (cantidad - sel.length) + ' más'; } });
+      }).catch(function (e) { h.el.querySelector('[data-t]').innerHTML = W.vacioHtml('No se pudo cargar', e.message); });
+      b.onclick = function () { listo = tb.seleccion(); h.cerrar(); };
+    });
   };
 })();

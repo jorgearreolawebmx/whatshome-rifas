@@ -452,16 +452,26 @@ function registrarCompra_(ctx, d) {
     var fecha = fecha_(d.fecha || ahoraIso_(), 'Fecha de compra inválida.');
     if (tiempo_(fecha) > Date.now() + 86400000) throw new Error('La fecha de compra no puede estar en el futuro.');
     var calc = calcularCompra_({ items: d.items, fecha: fecha });
+    // Números elegidos para los boletos de la compra: se validan antes de guardar nada.
+    if (d.otorgarBoletos !== false && d.numeros) calc.boletos.forEach(function (b) {
+      var s = requerido_('sorteos', b.sorteoId), pedidos = normalizarNumeros_(s, d.numeros[b.sorteoId]);
+      if (!pedidos.length) return;
+      if (pedidos.length !== b.cantidad) throw new Error(b.titulo + ': esta compra da ' + b.cantidad + ' boleto(s); elige exactamente ' + b.cantidad + ' número(s).');
+      var oc = ocupados_(s.id), tomados = pedidos.filter(function (n) { return oc[n]; });
+      if (tomados.length) throw new Error(b.titulo + ': ' + (tomados.length > 1 ? 'los números ' : 'el número ') + tomados.map(function (n) { return formatoNumero_(s, n); }).join(', ') + ' ya ' + (tomados.length > 1 ? 'están ocupados' : 'está ocupado') + '. Elige otro.');
+    });
     var compra = insertar_('compras', [{ clienteId: cliente.id, fecha: fecha, subtotal: calc.subtotal, descuento: calc.descuento, total: calc.total, puntos: calc.puntos, boletos: 0, detalleReglas: calc.desglose, notas: texto_(d.notas, 1000, 'Notas demasiado largas.', true), estado: 'registrada', creado: ahoraIso_(), usuario: ctx.usuario.id, prueba: !!d.prueba }])[0];
     insertar_('detalles', calc.lineas.map(function (l) { l.compraId = compra.id; return l; }));
     movimiento_(cliente.id, 'compra', calc.puntos, 'Compra ' + Utilities.formatDate(new Date(fecha), WH_ZONA, 'dd/MM/yyyy') + ' · $' + calc.total, 'compra', compra.id, ctx.usuario.id, d.prueba);
     var asignados = [];
     if (d.otorgarBoletos !== false) calc.boletos.forEach(function (b) {
-      try { asignados = asignados.concat(asignarBoletos_(requerido_('sorteos', b.sorteoId), cliente.id, b.cantidad, 'compra', compra.id, 0, true, d.prueba)); } catch (e) { calc.avisos = (calc.avisos || []).concat([b.titulo + ': ' + mensaje_(e)]); }
+      var elegidos = d.numeros && d.numeros[b.sorteoId] && d.numeros[b.sorteoId].length ? d.numeros[b.sorteoId] : null;
+      try { asignados = asignados.concat(asignarBoletos_(requerido_('sorteos', b.sorteoId), cliente.id, b.cantidad, 'compra', compra.id, 0, true, d.prueba, elegidos)); } catch (e) { calc.avisos = (calc.avisos || []).concat([b.titulo + ': ' + mensaje_(e)]); }
     });
     if (asignados.length) actualizar_('compras', compra, { boletos: asignados.length });
     auditar_(ctx.usuario.id, 'registrar-compra', 'compras', compra.id, { cliente: cliente.id, total: calc.total, puntos: calc.puntos, boletos: asignados.length });
-    return { compra: vistaCompra_(buscar_('compras', compra.id), filas_('detalles')), boletos: asignados.map(function (b) { return b.numero; }), avisos: calc.avisos || [], saldo: saldo_(cliente.id) };
+    var sorteosPorId = porId_(filas_('sorteos'));
+    return { compra: vistaCompra_(buscar_('compras', compra.id), filas_('detalles')), boletos: asignados.map(function (b) { return formatoNumero_(sorteosPorId[b.sorteoId], b.numero); }), avisos: calc.avisos || [], saldo: saldo_(cliente.id) };
   });
 }
 function vistaCompra_(c, detalles) {
@@ -541,7 +551,12 @@ function vistaBoleto_(b, s) {
     sorteoEstado: s ? s.estado : '', ganador: !!(s && s.resultado && (s.resultado.ganadores || []).some(function (g) { return g.boletoId === b.id; })) };
 }
 /** Números aleatorios libres (sin repetir) dentro del sorteo. Debe llamarse dentro de conBloqueo_. */
-function asignarBoletos_(s, clienteId, cantidad, origen, refId, puntosPorBoleto, respetarLimite, prueba) {
+function asignarBoletos_(s, clienteId, cantidad, origen, refId, puntosPorBoleto, respetarLimite, prueba, numeros, canjeLibre) {
+  var pedidos = normalizarNumeros_(s, numeros);
+  if (pedidos.length) {
+    if (cantidad != null && cantidad !== '' && Number(cantidad) !== pedidos.length) throw new Error('Elegiste ' + pedidos.length + ' número(s), pero corresponden ' + cantidad + '. Elige exactamente ' + cantidad + '.');
+    cantidad = pedidos.length;
+  }
   cantidad = entero_(cantidad, 'Cantidad de boletos inválida.', 1, 1000);
   if (['publicado', 'pausado'].indexOf(s.estado) < 0) throw new Error('El sorteo no está activo.');
   if (origen !== 'manual' && s.estado !== 'publicado') throw new Error('El sorteo está en pausa.');
@@ -551,9 +566,13 @@ function asignarBoletos_(s, clienteId, cantidad, origen, refId, puntosPorBoleto,
     var tiene = delSorteo.filter(function (b) { return b.clienteId === clienteId; }).length;
     if (tiene + cantidad > s.maxPorCliente) throw new Error('Máximo ' + s.maxPorCliente + ' boletos por cliente en este sorteo (ya tiene ' + tiene + ').');
   }
-  // Un número usado (aunque se cancele) no se vuelve a asignar, para que el historial sea claro.
-  var usados = {};
-  filas_('boletos').forEach(function (b) { if (b.sorteoId === s.id) usados[b.numero] = true; });
+  // Ocupados: boletos activos y números apartados en solicitudes de canje pendientes (de otra solicitud).
+  var usados = ocupados_(s.id, canjeLibre);
+  if (pedidos.length) {
+    var tomados = pedidos.filter(function (n) { return usados[n]; });
+    if (tomados.length) throw new Error((tomados.length > 1 ? 'Los números ' : 'El número ') + tomados.map(function (n) { return formatoNumero_(s, n); }).join(', ') + (tomados.length > 1 ? ' ya están ocupados' : ' ya está ocupado') + '. Elige otro.');
+    return insertar_('boletos', pedidos.map(function (num) { return { sorteoId: s.id, numero: num, clienteId: clienteId, origen: origen, refId: refId || '', puntos: puntosPorBoleto || 0, estado: 'activo', creado: ahoraIso_(), prueba: !!prueba }; }));
+  }
   var libres = [];
   for (var n = 1; n <= s.totalBoletos; n++) if (!usados[n]) libres.push(n);
   if (libres.length < cantidad) throw new Error('Solo quedan ' + libres.length + ' boletos disponibles en este sorteo.');
@@ -561,6 +580,42 @@ function asignarBoletos_(s, clienteId, cantidad, origen, refId, puntosPorBoleto,
   for (var i = 0; i < cantidad; i++) { var j = i + indiceSeguro_(libres.length - i); var tmp = libres[i]; libres[i] = libres[j]; libres[j] = tmp; elegidos.push(libres[i]); }
   elegidos.sort(function (a, b) { return a - b; });
   return insertar_('boletos', elegidos.map(function (num) { return { sorteoId: s.id, numero: num, clienteId: clienteId, origen: origen, refId: refId || '', puntos: puntosPorBoleto || 0, estado: 'activo', creado: ahoraIso_(), prueba: !!prueba }; }));
+}
+function formatoNumero_(s, n) { return String(n).padStart(digitos_(s), '0'); }
+/** Lista de números pedidos: enteros únicos dentro del rango del sorteo. */
+function normalizarNumeros_(s, numeros) {
+  if (!numeros || !numeros.length) return [];
+  if (numeros.length > 1000) throw new Error('Demasiados números.');
+  var vistos = {}, lista = [];
+  numeros.forEach(function (x) {
+    var n = Number(String(x).replace(/\D/g, ''));
+    if (!(n >= 1 && n <= s.totalBoletos && Math.floor(n) === n)) throw new Error('El número ' + x + ' no existe en este sorteo (va del ' + formatoNumero_(s, 1) + ' al ' + formatoNumero_(s, s.totalBoletos) + ').');
+    if (!vistos[n]) { vistos[n] = true; lista.push(n); }
+  });
+  return lista.sort(function (a, b) { return a - b; });
+}
+/** Números no disponibles de un sorteo: boletos activos + apartados en canjes pendientes. */
+function ocupados_(sorteoId, exceptoCanje) {
+  var o = {};
+  filas_('boletos').forEach(function (b) { if (b.sorteoId === sorteoId && b.estado === 'activo') o[b.numero] = true; });
+  filas_('canjes').forEach(function (c) { if (c.sorteoId === sorteoId && c.estado === 'pendiente' && c.id !== exceptoCanje) (c.numeros || []).forEach(function (n) { o[n] = true; }); });
+  return o;
+}
+/** Tablero del sorteo. Para el panel incluye a quién pertenece cada número; para el portal solo si está libre y cuáles son de la clienta. */
+function tablero_(sorteoId, clienteId, admin) {
+  var s = requerido_('sorteos', sorteoId, 'No se encontró el sorteo.');
+  var clientes = admin ? porId_(filas_('clientes')) : {};
+  var ocupados = [], apartados = [], mios = [];
+  filas_('boletos').forEach(function (b) {
+    if (b.sorteoId !== s.id || b.estado !== 'activo') return;
+    if (admin) ocupados.push({ n: b.numero, boletoId: b.id, clienteId: b.clienteId, nombre: clientes[b.clienteId] ? clientes[b.clienteId].nombre : '—', origen: b.origen });
+    else { ocupados.push(b.numero); if (b.clienteId === clienteId) mios.push(b.numero); }
+  });
+  filas_('canjes').forEach(function (c) {
+    if (c.sorteoId !== s.id || c.estado !== 'pendiente') return;
+    (c.numeros || []).forEach(function (n) { apartados.push(admin ? { n: n, canjeId: c.id, clienteId: c.clienteId, nombre: clientes[c.clienteId] ? clientes[c.clienteId].nombre : '—' } : n); if (!admin && c.clienteId === clienteId) mios.push(n); });
+  });
+  return { sorteoId: s.id, titulo: s.titulo, total: s.totalBoletos, digitos: digitos_(s), estado: s.estado, fechaSorteo: s.fechaSorteo, costoPuntos: s.costoPuntos, canjeModo: s.canjeModo, maxPorCliente: s.maxPorCliente, ocupados: ocupados, apartados: apartados, mios: admin ? undefined : mios };
 }
 /** Índice aleatorio sin sesgo usando los dígitos aleatorios de un UUID (muestreo por rechazo). */
 function indiceSeguro_(max) {
@@ -647,7 +702,7 @@ function asignarManual_(ctx, d) {
     var s = requerido_('sorteos', d.sorteoId, 'Elige un sorteo.'), c = requerido_('clientes', d.clienteId, 'Elige un cliente.');
     if (c.estado !== 'activo') throw new Error('El cliente está inactivo.');
     var origen = ['manual', 'promocion'].indexOf(d.origen) >= 0 ? d.origen : 'manual';
-    var b = asignarBoletos_(s, c.id, d.cantidad, origen, texto_(d.motivo, 200, 'Motivo inválido.', true), 0, false, d.prueba);
+    var b = asignarBoletos_(s, c.id, d.numeros && d.numeros.length ? null : d.cantidad, origen, texto_(d.motivo, 200, 'Motivo inválido.', true), 0, false, d.prueba, d.numeros);
     auditar_(ctx.usuario.id, 'asignar-boletos', 'boletos', s.id, { cliente: c.id, origen: origen, numeros: b.map(function (x) { return x.numero; }), motivo: d.motivo || '' });
     return { numeros: b.map(function (x) { return vistaBoleto_(x, s).numero; }) };
   });
@@ -666,9 +721,11 @@ function cancelarBoleto_(ctx, d) {
   });
 }
 /** Canje de puntos por boletos. Desde el portal respeta el modo del sorteo; desde el panel se aplica directo. */
-function canjear_(clienteId, sorteoId, cantidad, origen, usuario, prueba) {
+function canjear_(clienteId, sorteoId, cantidad, origen, usuario, prueba, numeros) {
   var c = requerido_('clientes', clienteId, 'No se encontró el cliente.');
   var s = requerido_('sorteos', sorteoId, 'No se encontró el sorteo.');
+  var pedidos = normalizarNumeros_(s, numeros);
+  if (pedidos.length) cantidad = pedidos.length;
   cantidad = entero_(cantidad, 'Elige cuántos boletos quieres canjear.', 1, 100);
   if (s.canjeModo === 'ninguno' || !s.costoPuntos) throw new Error('Este sorteo no permite canjear puntos.');
   if (s.estado !== 'publicado' || tiempo_(s.fechaSorteo) <= Date.now()) throw new Error('El sorteo no está recibiendo canjes.');
@@ -682,12 +739,17 @@ function canjear_(clienteId, sorteoId, cantidad, origen, usuario, prueba) {
       var pend = filas_('canjes').filter(function (x) { return x.sorteoId === s.id && x.clienteId === c.id && x.estado === 'pendiente'; }).reduce(function (a, x) { return a + x.cantidad; }, 0);
       if (tiene + pend + cantidad > s.maxPorCliente) throw new Error('Máximo ' + s.maxPorCliente + ' boletos por cliente en este sorteo.');
     }
-    var pendiente = insertar_('canjes', [{ clienteId: c.id, sorteoId: s.id, cantidad: cantidad, puntos: costo, estado: 'pendiente', origen: origen, creado: ahoraIso_(), usuario: usuario || '' }])[0];
+    if (pedidos.length) {
+      var oc = ocupados_(s.id), tomados = pedidos.filter(function (n) { return oc[n]; });
+      if (tomados.length) throw new Error((tomados.length > 1 ? 'Los números ' : 'El número ') + tomados.map(function (n) { return formatoNumero_(s, n); }).join(', ') + (tomados.length > 1 ? ' ya están ocupados' : ' ya está ocupado') + '. Elige otro.');
+    }
+    var pendiente = insertar_('canjes', [{ clienteId: c.id, sorteoId: s.id, cantidad: cantidad, puntos: costo, estado: 'pendiente', origen: origen, creado: ahoraIso_(), usuario: usuario || '', numeros: pedidos }])[0];
     auditar_(usuario || 'cliente:' + c.id, 'solicitar-canje', 'canjes', pendiente.id, { sorteo: s.id, cantidad: cantidad, puntos: costo });
     return { canje: pendiente, pendiente: true };
   }
-  var canje = insertar_('canjes', [{ clienteId: c.id, sorteoId: s.id, cantidad: cantidad, puntos: costo, estado: 'aprobado', origen: origen, creado: ahoraIso_(), resuelto: ahoraIso_(), usuario: usuario || '' }])[0];
-  var boletos = asignarBoletos_(s, c.id, cantidad, 'canje', canje.id, s.costoPuntos, true, prueba);
+  var canjeId = nuevoId_(WH_TABLAS.canjes.pre);
+  var boletos = asignarBoletos_(s, c.id, cantidad, 'canje', canjeId, s.costoPuntos, true, prueba, pedidos);
+  var canje = insertar_('canjes', [{ id: canjeId, clienteId: c.id, sorteoId: s.id, cantidad: cantidad, puntos: costo, estado: 'aprobado', origen: origen, creado: ahoraIso_(), resuelto: ahoraIso_(), usuario: usuario || '', numeros: boletos.map(function (b) { return b.numero; }) }])[0];
   movimiento_(c.id, 'canje', -costo, 'Canje: ' + cantidad + ' boleto' + (cantidad > 1 ? 's' : '') + ' · ' + s.titulo, 'canje', canje.id, usuario || 'cliente', prueba);
   auditar_(usuario || 'cliente:' + c.id, 'canje', 'canjes', canje.id, { sorteo: s.id, cantidad: cantidad, puntos: costo, numeros: boletos.map(function (b) { return b.numero; }) });
   return { canje: canje, numeros: boletos.map(function (b) { return vistaBoleto_(b, s).numero; }), saldo: saldo_(c.id) };
@@ -705,7 +767,7 @@ function resolverCanje_(ctx, d) {
     if (s.estado !== 'publicado' || tiempo_(s.fechaSorteo) <= Date.now()) throw new Error('El sorteo ya no recibe canjes; rechaza la solicitud.');
     var costo = s.costoPuntos * cj.cantidad, disponible = saldo_(c.id).saldo - (puntosReservados_(c.id) - cj.puntos);
     if (disponible < costo) throw new Error('El cliente ya no tiene puntos suficientes (' + Math.max(0, disponible) + ' de ' + costo + ').');
-    var boletos = asignarBoletos_(s, c.id, cj.cantidad, 'canje', cj.id, s.costoPuntos, false);
+    var boletos = asignarBoletos_(s, c.id, cj.cantidad, 'canje', cj.id, s.costoPuntos, false, false, cj.numeros && cj.numeros.length ? cj.numeros : null, cj.id);
     actualizar_('canjes', cj, { estado: 'aprobado', puntos: costo, resuelto: ahoraIso_(), usuario: ctx.usuario.id });
     movimiento_(c.id, 'canje', -costo, 'Canje aprobado: ' + cj.cantidad + ' boleto' + (cj.cantidad > 1 ? 's' : '') + ' · ' + s.titulo, 'canje', cj.id, ctx.usuario.id);
     auditar_(ctx.usuario.id, 'aprobar-canje', 'canjes', cj.id, { numeros: boletos.map(function (b) { return b.numero; }) });
@@ -917,7 +979,7 @@ function portalLeido_(d) {
 function portalCanje_(d) {
   return conBloqueo_(function () {
     var c = clientePorToken_(d.t);
-    var r = canjear_(c.id, d.sorteoId, d.cantidad, 'portal', '', false);
+    var r = canjear_(c.id, d.sorteoId, d.cantidad, 'portal', '', false, d.numeros);
     return { pendiente: !!r.pendiente, numeros: r.numeros || [], saldo: saldo_(c.id) };
   });
 }

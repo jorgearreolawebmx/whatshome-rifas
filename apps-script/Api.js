@@ -10,6 +10,7 @@ function doGet(e) {
     var accion = p.accion || 'ping';
     if (accion === 'ping') return { version: WH_VERSION, instalado: estadoAcceso_().instalado, ahora: Date.now() };
     if (accion === 'portal') return portal_(p.t);
+    if (accion === 'tablero') return tablero_(String(p.s || ''), clientePorToken_(p.t).id, false);
     throw new Error('Acción desconocida.');
   });
 }
@@ -66,11 +67,12 @@ var WH_ACCIONES = {
   'sorteos.guardar': ['sorteos', guardarSorteo_, 1],
   'sorteos.estado': ['sorteos', estadoSorteo_, 1],
   'sorteos.participantes': ['sorteos', function (c, d) { return participantesSorteo_(d); }],
+  'sorteos.tablero': ['sorteos', function (c, d) { return tablero_(d.id, '', true); }],
   'sorteos.realizar': ['sorteos', realizarSorteo_, 1],
   'boletos.asignar': ['canjes', asignarManual_, 1],
   'boletos.cancelar': ['canjes', cancelarBoleto_, 1],
   'canjes.listar': ['canjes', function (c, d) { return listarCanjes_(d); }],
-  'canjes.crear': ['canjes', function (c, d) { return conBloqueo_(function () { return canjear_(d.clienteId, d.sorteoId, d.cantidad, 'panel', c.usuario.id, d.prueba); }); }, 1],
+  'canjes.crear': ['canjes', function (c, d) { return conBloqueo_(function () { return canjear_(d.clienteId, d.sorteoId, d.cantidad, 'panel', c.usuario.id, d.prueba, d.numeros); }); }, 1],
   'canjes.resolver': ['canjes', resolverCanje_, 1],
   'promociones.listar': ['promociones', function (c, d) { return listarPublicaciones_('promociones', d); }],
   'promociones.guardar': ['promociones', function (c, d) { return guardarPublicacion_(c, 'promociones', 'promocion', d); }, 1],

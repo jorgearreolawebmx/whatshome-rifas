@@ -24,8 +24,6 @@
   }
   // Mostrar al instante lo último que se vio (máximo 24 h) mientras llega la información nueva.
   try { var c = JSON.parse(localStorage.getItem(claveCache) || 'null'); if (c && Date.now() - c.t < 86400000) { D = c.d; W.sincronizarHora(D.ahora + (Date.now() - c.t)); } } catch (e) { /* nada */ }
-  if (D) pintar();
-  cargar();
   document.addEventListener('visibilitychange', function () { if (!document.hidden && D && Date.now() - (D._visto || 0) > 120000) { D._visto = Date.now(); cargar(true); } });
 
   /* ---------------- estructura ---------------- */
@@ -49,6 +47,7 @@
     document.getElementById('titulo').textContent = { inicio: 'Hola, ' + D.cliente.nombre.split(' ')[0], puntos: 'Mis puntos', sorteos: 'Sorteos y boletos', tienda: 'Promociones y productos', avisos: 'Anuncios y actividades' }[tab];
     document.getElementById('vista').innerHTML = vistas[tab]();
     if (tab === 'avisos') marcarLeidos();
+    D.sorteos.forEach(function (s) { var v = null; try { v = localStorage.getItem('wh_revelado_' + s.id); } catch (e) { /* nada */ } if (s.resultado && !v && misBoletos(s.id).length && Date.now() - new Date(s.resultado.fecha).getTime() < 7 * 86400000 && !document.querySelector('.revelar')) revelar(s); });
   }
   function irA(t) { tab = t; pintar(); window.scrollTo(0, 0); }
 
@@ -68,7 +67,9 @@
     html += '<p class="small" style="margin:12px 0 0">Tus boletos: <b>' + activos.length + '</b></p>';
     if (completa && mios.length) html += '<div class="boletos" style="margin-top:8px">' + mios.map(function (b) { return '<span class="boleto ' + (b.estado !== 'activo' ? 'cancelado' : '') + (b.ganador ? ' ganador' : '') + '" title="' + esc(origen(b.origen)) + '">' + esc(b.numero) + '</span>'; }).join('') + '</div>';
     if (completa && s.descripcion) html += '<p class="small" style="opacity:.85;white-space:pre-line">' + esc(s.descripcion) + '</p>';
-    if (!s.resultado && !llego && s.estado === 'publicado' && s.canjeModo !== 'ninguno' && s.costoPuntos) html += '<button class="btn rojo bloque" style="margin-top:12px" data-canje="' + s.id + '">Canjear puntos · ' + W.num(s.costoPuntos) + ' por boleto</button>';
+    if (!s.resultado && !llego && (s.estado === 'publicado' || s.estado === 'pausado')) html += '<button class="btn bloque" style="margin-top:12px;background:#fff;color:var(--tinta)" data-tablero="' + s.id + '">' + W.icono('boleto') + ' Ver números y elegir los míos</button>';
+    if (!s.resultado && !llego && s.estado === 'publicado' && s.canjeModo !== 'ninguno' && s.costoPuntos) html += '<button class="btn rojo bloque" style="margin-top:8px" data-canje="' + s.id + '">Canjear puntos · ' + W.num(s.costoPuntos) + ' por boleto</button>';
+    if (s.resultado) html += '<button class="btn bloque" style="margin-top:12px;background:#fff;color:var(--tinta)" data-revelar="' + s.id + '">' + W.icono('sorteo') + ' Ver el sorteo</button>';
     return html + '</div></div>';
   }
   function origen(o) { return { compra: 'Por compra', canje: 'Canje de puntos', promocion: 'Promocional', manual: 'Regalo de WhatsHome' }[o] || o; }
@@ -134,8 +135,10 @@
 
   /* ---------------- detalle y acciones ---------------- */
   function alClic(ev) {
-    var b = ev.target.closest('[data-ir],[data-prod],[data-promo],[data-anuncio],[data-canje]'); if (!b) return;
+    var b = ev.target.closest('[data-ir],[data-prod],[data-promo],[data-anuncio],[data-canje],[data-tablero],[data-revelar]'); if (!b) return;
     if (b.dataset.ir) return irA(b.dataset.ir);
+    if (b.dataset.tablero) return verTablero(sorteoPorId(b.dataset.tablero), false);
+    if (b.dataset.revelar) return revelar(sorteoPorId(b.dataset.revelar));
     if (b.dataset.prod) return verProducto(D.productos.filter(function (p) { return p.id === b.dataset.prod; })[0]);
     if (b.dataset.promo) return verPromo(D.promociones.filter(function (p) { return p.id === b.dataset.promo; })[0]);
     if (b.dataset.anuncio) { var a = D.anuncios.filter(function (x) { return x.id === b.dataset.anuncio; })[0]; W.hoja(a.titulo, (a.foto ? '<div style="border-radius:14px;overflow:hidden;margin-bottom:12px">' + W.fotoHtml(a.foto, 900, a.titulo) + '</div>' : '') + '<p style="white-space:pre-line">' + esc(a.texto) + '</p><p class="small muted">Publicado ' + W.fecha(a.publicarEn || a.creado, true) + (a.fin ? ' · vigente hasta ' + W.fecha(a.fin) : '') + '</p>'); if (!a.leido) { a.leido = true; W.enviar('portal.leido', { t: token, anuncios: [a.id] }).catch(function () {}); pintar(); } return; }
@@ -167,26 +170,67 @@
       (p.productosInfo.length ? '<h3>Productos de la promoción</h3><div class="productos">' + p.productosInfo.map(function (q) { var full = D.productos.filter(function (x) { return x.id === q.id; })[0]; return full ? tarjetaProd(full) : '<div class="prod"><div class="foto">' + W.fotoHtml(q.foto, 500, q.nombre) + '</div><div class="info"><span class="nombre">' + esc(q.nombre) + '</span><span class="precio">' + W.dinero(q.precio.final) + '</span></div></div>'; }).join('') + '</div>' : '') +
       contactarBtn('Hola, me interesa la promoción "' + p.titulo + '". Soy ' + D.cliente.nombre + '.') + '</div>', { completa: true }).el.addEventListener('click', alClic);
   }
-  function canjear(s) {
-    var disponible = D.puntos.saldo - (D.reservados || 0), max = Math.floor(disponible / s.costoPuntos);
-    if (max < 1) return W.hoja('Canjear puntos', '<p>Necesitas <b>' + W.num(s.costoPuntos) + '</b> puntos por boleto y tienes <b>' + W.num(Math.max(0, disponible)) + '</b> disponibles.</p><p class="muted small">Sigue acumulando puntos con tus compras.</p>');
-    var h = W.hoja('Canjear puntos', '<div class="pila"><p><b>' + esc(s.titulo) + '</b></p><p class="small">Cada boleto cuesta <b>' + W.num(s.costoPuntos) + '</b> puntos. Tienes <b>' + W.num(disponible) + '</b> disponibles.</p>' +
-      '<div class="fila" style="justify-content:center;gap:16px"><button class="icono-btn" data-m>−</button><b data-n style="font:800 34px var(--titulo);min-width:50px;text-align:center">1</b><button class="icono-btn" data-p>+</button></div><p class="centro small" data-costo></p>' +
-      (s.canjeModo === 'aprobacion' ? '<p class="tiny muted">WhatsHome revisará tu solicitud y te asignará los boletos. Los puntos quedan apartados mientras tanto.</p>' : '<p class="tiny muted">Los boletos se asignan al instante y los puntos se descuentan de tu saldo.</p>') + '</div>', { pie: '<button class="btn rojo bloque" data-ok>' + (s.canjeModo === 'aprobacion' ? 'Solicitar canje' : 'Canjear ahora') + '</button>' });
-    var n = 1, opId = W.idOp();
-    var act = function () { h.el.querySelector('[data-n]').textContent = n; h.el.querySelector('[data-costo]').textContent = W.num(n * s.costoPuntos) + ' puntos'; };
-    h.el.querySelector('[data-m]').onclick = function () { n = Math.max(1, n - 1); act(); };
-    h.el.querySelector('[data-p]').onclick = function () { n = Math.min(max, n + 1); act(); };
-    act();
-    h.el.querySelector('[data-ok]').onclick = function () {
+  function sorteoPorId(id) { return D.sorteos.filter(function (s) { return s.id === id; })[0]; }
+  function canjear(s) { return verTablero(s, true); }
+  /** Tablero del sorteo: números libres, ocupados (sin nombres) y los de la clienta. Puede pedirlos a Mari por WhatsApp o canjearlos con puntos. */
+  function verTablero(s, modoCanje) {
+    var disponible = D.puntos.saldo - (D.reservados || 0), puedeCanjear = s.estado === 'publicado' && s.canjeModo !== 'ninguno' && s.costoPuntos > 0;
+    var maxCanje = puedeCanjear ? Math.floor(Math.max(0, disponible) / s.costoPuntos) : 0;
+    var h = W.hoja(s.titulo, '<div class="pila"><p class="small muted" style="margin:0">' + (modoCanje ? 'Elige los números que quieres canjear con tus puntos (' + W.num(s.costoPuntos) + ' por boleto · tienes ' + W.num(Math.max(0, disponible)) + ').' : 'Toca los números libres que te gustan y envíaselos a WhatsHome para que te los aparte.') + '</p><div data-t>' + W.cargandoHtml() + '</div></div>',
+      { completa: true, pie: (D.negocio.whatsapp && !modoCanje ? '<button class="btn verde" data-pedir disabled>' + W.icono('whatsapp') + ' Pedir por WhatsApp</button>' : '') + (puedeCanjear ? '<button class="btn rojo" data-canjear disabled>Canjear con puntos</button>' : '') });
+    var tb = null, pedir = h.el.querySelector('[data-pedir]'), canjearB = h.el.querySelector('[data-canjear]'), opId = W.idOp();
+    var cargarT = function () {
+      return W.leer({ accion: 'tablero', t: token, s: s.id }).then(function (t) {
+        tb = W.tablero(h.el.querySelector('[data-t]'), t, {
+          max: modoCanje ? Math.max(1, maxCanje) : 0,
+          alCambiar: function (sel) {
+            if (pedir) pedir.disabled = !sel.length;
+            if (canjearB) { canjearB.disabled = !sel.length || sel.length > maxCanje; canjearB.textContent = sel.length ? (sel.length > maxCanje ? 'Puntos insuficientes' : 'Canjear ' + sel.length + ' · ' + W.num(sel.length * s.costoPuntos) + ' pts') : 'Canjear con puntos'; }
+          },
+          alOcupado: function (n, d, mio) { W.avisar(mio ? 'El ' + W.numeroTxt(n, t.digitos) + ' ya es tuyo 🎟️' : 'El ' + W.numeroTxt(n, t.digitos) + ' ya está ocupado.', mio ? 'exito' : 'error', 2500); }
+        });
+      }).catch(function (e) { h.el.querySelector('[data-t]').innerHTML = W.vacioHtml('No se pudo cargar', e.message); });
+    };
+    cargarT();
+    if (pedir) pedir.onclick = function () {
+      var lista = tb.texto();
+      window.open(W.whatsapp(D.negocio.whatsapp, 'Hola, soy ' + D.cliente.nombre + '. Para ' + s.titulo + ' quiero los números: ' + lista + '. ¿Me los apartas?'), '_blank', 'noopener');
+    };
+    if (canjearB) canjearB.onclick = function () {
+      var sel = tb.seleccion(), lista = tb.texto(sel);
       W.ocupado(this, function () {
-        return W.enviar('portal.canje', { t: token, sorteoId: s.id, cantidad: n }, { opId: opId }).then(function (r) {
+        return W.enviar('portal.canje', { t: token, sorteoId: s.id, numeros: sel }, { opId: opId }).then(function (r) {
           h.cerrar();
-          W.avisar(r.pendiente ? 'Solicitud enviada. Te avisaremos cuando se apruebe.' : '¡Listo! Tus boletos: ' + r.numeros.join(', '), 'exito', 6000);
+          W.avisar(r.pendiente ? 'Solicitud enviada con los números ' + lista + '. Te avisaremos cuando se apruebe.' : '¡Listo! Tus boletos: ' + r.numeros.join(', '), 'exito', 6000);
           cargar(true);
-        }).catch(function (e) { W.avisar(e.message, 'error'); opId = W.idOp(); });
+        }).catch(function (e) { W.avisar(e.message, 'error'); opId = W.idOp(); if (/ocupad/.test(e.message)) cargarT(); });
       });
     };
+  }
+  /** Revelación animada del resultado oficial (los números ya los determinó el servidor; esto solo los muestra). */
+  function revelar(s) {
+    if (!s || !s.resultado) return;
+    var mios = {}; misBoletos(s.id).forEach(function (b) { mios[b.id] = true; });
+    var dig = String(s.totalBoletos || 1).length, g = s.resultado.ganadores, i = 0;
+    var capa = document.createElement('div'); capa.className = 'revelar';
+    capa.innerHTML = '<button class="cerrar" aria-label="Cerrar" style="position:absolute;top:16px;right:16px">' + W.icono('cerrar') + '</button><p class="small" style="opacity:.8;margin:0">' + esc(s.titulo) + '</p><h2 data-premio style="color:#fff;margin:6px 0 0"></h2><div class="ganadora" data-num>—</div><p data-quien style="min-height:24px"></p><button class="btn rojo" data-sig style="visibility:hidden">Siguiente premio</button>';
+    document.body.appendChild(capa);
+    var cerrar = function () { capa.remove(); }, numEl = capa.querySelector('[data-num]');
+    capa.querySelector('.cerrar').onclick = cerrar;
+    var uno = function () {
+      var x = g[i]; capa.querySelector('[data-premio]').textContent = x.premio; capa.querySelector('[data-quien]').textContent = ''; capa.querySelector('[data-sig]').style.visibility = 'hidden';
+      var inicio = Date.now(), dur = 2600;
+      (function girar() {
+        var t = (Date.now() - inicio) / dur;
+        if (t < 1) { numEl.textContent = String(1 + Math.floor(Math.random() * (s.totalBoletos || 99))).padStart(dig, '0'); numEl.style.opacity = .55 + .45 * t; return setTimeout(girar, 40 + 220 * t * t); }
+        numEl.style.opacity = 1; numEl.textContent = x.numero;
+        capa.querySelector('[data-quien]').innerHTML = mios[x.boletoId] ? '<span class="chip verde" style="font-size:16px">¡Es tu boleto! 🎉</span>' : esc(x.nombre);
+        var sig = capa.querySelector('[data-sig]');
+        if (++i < g.length) { sig.style.visibility = 'visible'; sig.onclick = uno; } else { sig.style.visibility = 'visible'; sig.textContent = 'Cerrar'; sig.onclick = cerrar; }
+      })();
+    };
+    uno();
+    try { localStorage.setItem('wh_revelado_' + s.id, '1'); } catch (e) { /* nada */ }
   }
   function marcarLeidos() {
     var ids = D.anuncios.filter(function (a) { return !a.leido; }).map(function (a) { return a.id; });
@@ -202,4 +246,7 @@
     setTimeout(function () { cargar(true); }, 15000 * reintentosResultado);
     pintar();
   }
+  // Arranque al final, cuando todas las funciones y constantes ya existen.
+  if (D) pintar();
+  cargar();
 })();

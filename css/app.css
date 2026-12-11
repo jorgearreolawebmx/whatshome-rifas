@@ -225,3 +225,23 @@ input:focus,select:focus,textarea:focus{border-color:var(--tinta)}
 .desplaza{overflow-x:auto}
 .barra-h{height:8px;border-radius:4px;background:var(--rojo);min-width:3px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- tablero de números */
+.tablero-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.buscar-num{width:150px;border:1px solid var(--linea);border-radius:11px;padding:8px 10px;font-size:15px;background:var(--blanco)}
+.leyenda{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--gris);margin-bottom:10px}
+.leyenda span{display:inline-flex;align-items:center;gap:5px}
+.leyenda i{width:14px;height:14px;border-radius:4px;display:inline-block;border:1px solid var(--linea)}
+.l-libre{background:var(--blanco)}.l-ocupado{background:#e6e0dc}.l-mio{background:var(--rojo)!important;border-color:var(--rojo)!important}.l-apartado{background:var(--ambar2)}.l-sel{background:var(--tinta)!important;border-color:var(--tinta)!important}
+.bloques{margin-bottom:10px}
+.tablero{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px}
+.num{border:1px solid var(--linea);background:var(--blanco);border-radius:10px;min-height:44px;font:800 15px var(--titulo);font-variant-numeric:tabular-nums;color:var(--tinta);padding:0}
+.num.ocupado{background:#e6e0dc;color:#a39c97;border-color:transparent}
+.num.apartado{background:var(--ambar2);color:var(--ambar);border-color:transparent}
+.num.mio{background:var(--rojo);color:#fff;border-color:var(--rojo)}
+.num.sel{background:var(--tinta);color:#fff;border-color:var(--tinta);transform:scale(1.04)}
+.num.busca{box-shadow:0 0 0 3px var(--azul)}
+.tablero-sel{margin:12px 0 0;min-height:20px}
+.revelar{position:fixed;inset:0;z-index:80;background:radial-gradient(circle at 50% 35%,#3a1520,#191716 70%);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;gap:6px;animation:entra .3s ease}
+.revelar .ganadora{color:#fff;font-size:76px;text-shadow:0 0 30px rgba(212,20,58,.7);min-height:90px}
+.revelar .cerrar{color:var(--tinta,#191716)}

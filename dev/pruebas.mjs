@@ -175,6 +175,54 @@ await prueba('cancelar boleto con reintegro de puntos', async () => {
   const r = datos(await A('boletos.cancelar', { id: b.id, reintegrar: true, motivo: 'Solicitud de la clienta' }));
   cierto(r.reintegro === 50, 'reintegro ' + r.reintegro);
 });
+let rifa;
+await prueba('rifa: elegir números exactos y evitar ocupados', async () => {
+  rifa = datos(await A('sorteos.guardar', { titulo: 'Rifa de 50', premios: ['Licuadora'], totalBoletos: 50, costoPuntos: 10, canjeModo: 'aprobacion', boletosCompraMonto: 100, boletosCompraCantidad: 1, fechaSorteo: new Date(Date.now() + 3600e3).toISOString() }));
+  datos(await A('sorteos.estado', { id: rifa.id, estado: 'publicado' }));
+  const r = datos(await A('boletos.asignar', { sorteoId: rifa.id, clienteId: cliB.id, numeros: ['05', 7], origen: 'manual', motivo: 'Venta de boleto' }));
+  cierto(r.numeros.join() === '05,07', 'números asignados: ' + r.numeros);
+  falla(await A('boletos.asignar', { sorteoId: rifa.id, clienteId: cliA.id, numeros: ['07'] }), /07 ya está ocupado/);
+  falla(await A('boletos.asignar', { sorteoId: rifa.id, clienteId: cliA.id, numeros: [51] }), /no existe/);
+});
+await prueba('tablero: el panel ve dueñas; el portal solo números libres/ocupados', async () => {
+  const ta = datos(await A('sorteos.tablero', { id: rifa.id }));
+  cierto(ta.total === 50 && ta.ocupados.some((o) => o.n === 5 && o.nombre === cliB.nombre), 'tablero del panel');
+  const raw = await get({ accion: 'tablero', t: cliA.token, s: rifa.id });
+  const tp = datos(raw);
+  cierto(tp.ocupados.includes(5) && tp.ocupados.includes(7) && tp.mios.length === 0, 'tablero del portal');
+  cierto(!JSON.stringify(raw).includes(cliB.nombre) && !JSON.stringify(raw).includes(cliB.id), 'el portal expone a otra clienta');
+  falla(await get({ accion: 'tablero', t: 'f'.repeat(40), s: rifa.id }), /no es válido/);
+});
+await prueba('mismo número pedido a la vez: solo una solicitud lo obtiene', async () => {
+  const rs = await Promise.all([1, 2, 3, 4].map(() => post('portal.canje', { t: cliA.token, sorteoId: rifa.id, numeros: ['10'] }, null, op())));
+  const buenas = rs.filter((x) => x.ok);
+  cierto(buenas.length === 1 && buenas[0].datos.pendiente, 'solicitudes aceptadas: ' + buenas.length);
+  cierto(rs.filter((x) => !x.ok).every((x) => /10 ya está ocupado/.test(x.error)), 'errores: ' + rs.filter((x) => !x.ok).map((x) => x.error));
+  const tp = datos(await get({ accion: 'tablero', t: cliA.token, s: rifa.id }));
+  cierto(tp.mios.includes(10), 'el número apartado no aparece como suyo');
+  falla(await A('boletos.asignar', { sorteoId: rifa.id, clienteId: cliB.id, numeros: ['10'] }), /ocupado/);
+  const pend = datos(await A('canjes.listar', { estado: 'pendiente' })).find((x) => x.sorteoId === rifa.id);
+  cierto(pend && pend.numeros.join() === '10', 'la solicitud no guardó el número');
+  const ap = datos(await A('canjes.resolver', { id: pend.id, aprobar: true }));
+  cierto(ap.numeros.join() === '10', 'aprobado con otro número: ' + ap.numeros);
+});
+await prueba('liberar un número lo deja disponible otra vez', async () => {
+  const ta = datos(await A('sorteos.tablero', { id: rifa.id }));
+  const b7 = ta.ocupados.find((o) => o.n === 7);
+  datos(await A('boletos.cancelar', { id: b7.boletoId, motivo: 'Cambio de número' }));
+  const r = datos(await A('boletos.asignar', { sorteoId: rifa.id, clienteId: cliA.id, numeros: ['07'], origen: 'promocion' }));
+  cierto(r.numeros.join() === '07', 'no se reasignó el 07');
+});
+await prueba('compra con números elegidos (y validación antes de guardar)', async () => {
+  const antes = datos(await A('compras.listar', { clienteId: cliB.id })).total;
+  falla(await post('compras.registrar', { clienteId: cliB.id, items: [{ nombre: 'Mantel', cantidad: 1, precio: 150 }], numeros: { [rifa.id]: ['05'] } }, S, op()), /ocupado/);
+  falla(await post('compras.registrar', { clienteId: cliB.id, items: [{ nombre: 'Mantel', cantidad: 1, precio: 150 }], numeros: { [rifa.id]: ['20', '21'] } }, S, op()), /exactamente 1/);
+  cierto(datos(await A('compras.listar', { clienteId: cliB.id })).total === antes, 'una compra rechazada se guardó');
+  const r = datos(await post('compras.registrar', { clienteId: cliB.id, items: [{ nombre: 'Mantel', cantidad: 1, precio: 150 }], numeros: { [rifa.id]: ['20'] } }, S, op()));
+  cierto(r.boletos.includes('20'), 'boletos de la compra: ' + r.boletos);
+  const tp = datos(await get({ accion: 'tablero', t: cliB.token, s: rifa.id }));
+  cierto([5, 20].every((n) => tp.mios.includes(n)), 'mios de cliB: ' + tp.mios);
+});
 await prueba('promoción para todos y anuncio por segmento', async () => {
   promo = datos(await A('promociones.guardar', { titulo: '2x1 en sartenes', descripcion: 'Solo esta semana', productos: [prod.id], puntosExtra: 15, estado: 'publicado', fotoId: foto.id, fin: new Date(Date.now() + 86400e3).toISOString() }));
   anuncio = datos(await A('anuncios.guardar', { titulo: 'Clientes VIP', texto: 'Preventa exclusiva', prioridad: 'alta', estado: 'publicado', publico: 'segmentos', segmentos: ['VIP'] }));
@@ -189,7 +237,8 @@ await prueba('portales: cuentas antiguas y nuevas ven el feed; segmentos respeta
   cierto(!a.anuncios.some((x) => x.titulo === 'Aviso futuro'), 'se mostró un anuncio programado');
   cierto(a.productos.some((x) => x.id === prod.id) && !a.productos.some((x) => x.id === prod2.id), 'productos: borrador visible o publicado ausente');
   cierto(c.compras.length === 0 && c.boletos.length === 0 && c.puntos.saldo === 0, 'el cliente nuevo ve datos ajenos');
-  cierto(b.compras.length === 0 && b.boletos.length === 2, 'datos de B');
+  // B: 2 boletos del sorteo principal + 05, 07 (liberado) y 20 de la rifa; 1 compra con número elegido.
+  cierto(b.compras.length === 1 && b.boletos.length === 5, 'datos de B: ' + [b.compras.length, b.boletos.length]);
   cierto(a.cliente.foto && a.cliente.foto.startsWith('data:'), 'avatar privado de A');
   cierto(!JSON.stringify(b).includes(cliA.token) && !JSON.stringify(b).includes('Ana López'), 'B ve datos de A');
 });
@@ -231,7 +280,7 @@ await prueba('eliminar producto con compras lo archiva', async () => { const r =
 await prueba('eliminar foto en uso pide confirmación', async () => { const r = datos(await A('fotos.estado', { id: foto.id, estado: 'eliminada' })); cierto(r.advertencia && r.usos.length >= 1); });
 await prueba('reportes con filtro de fechas', async () => {
   const r = datos(await A('reportes', { desde: new Date(Date.now() - 86400e3).toISOString(), hasta: new Date(Date.now() + 86400e3).toISOString() }));
-  cierto(r.clientesNuevos === 3 && r.puntosCanjeados === 150, JSON.stringify([r.clientesNuevos, r.puntosCanjeados]));
+  cierto(r.clientesNuevos === 3 && r.puntosCanjeados === 160, JSON.stringify([r.clientesNuevos, r.puntosCanjeados]));
 });
 await prueba('empleado con permisos limitados', async () => {
   const clave = 'Empleado-' + crypto.randomBytes(4).toString('hex');

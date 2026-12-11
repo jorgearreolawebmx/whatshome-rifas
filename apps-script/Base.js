@@ -25,7 +25,7 @@ var WH_TABLAS = {
   detalles: { hoja: 'CompraDetalle', pre: 'DET', cols: 'id:s,compraId:s,productoId:s,nombre:s,cantidad:n,precio:n,descuento:n,importe:n,puntos:n' },
   reglas: { hoja: 'ReglasPuntos', pre: 'REG', cols: 'id:s,nombre:s,tipo:s,valor:n,monto:n,minimo:n,alcance:s,refId:s,inicio:d,fin:d,estado:s,creado:d' },
   movimientos: { hoja: 'MovPuntos', pre: 'MOV', cols: 'id:s,clienteId:s,fecha:d,tipo:s,puntos:n,concepto:s,refTipo:s,refId:s,usuario:s,prueba:b' },
-  canjes: { hoja: 'Canjes', pre: 'CJE', cols: 'id:s,clienteId:s,sorteoId:s,cantidad:n,puntos:n,estado:s,origen:s,creado:d,resuelto:d,usuario:s,nota:s' },
+  canjes: { hoja: 'Canjes', pre: 'CJE', cols: 'id:s,clienteId:s,sorteoId:s,cantidad:n,puntos:n,estado:s,origen:s,creado:d,resuelto:d,usuario:s,nota:s,numeros:j' },
   sorteos: { hoja: 'Sorteos', pre: 'SOR', cols: 'id:s,titulo:s,descripcion:s,premios:j,fotoId:s,totalBoletos:n,costoPuntos:n,canjeModo:s,maxPorCliente:n,boletosCompraMonto:n,boletosCompraCantidad:n,inicio:d,fechaSorteo:d,estado:s,resultado:j,creado:d,actualizado:d,prueba:b' },
   boletos: { hoja: 'Boletos', pre: 'BOL', cols: 'id:s,sorteoId:s,numero:n,clienteId:s,origen:s,refId:s,puntos:n,estado:s,creado:d,cancelado:d,prueba:b' },
   actividades: { hoja: 'Actividades', pre: 'ACT', cols: 'id:s,titulo:s,descripcion:s,fotoId:s,puntos:n,inicio:d,fin:d,estado:s,publicarEn:d,cupo:n,creado:d,prueba:b' },
@@ -110,6 +110,13 @@ function pestana_(nombre) {
     sh.getRange(1, 1, 1, cols.length).setValues([cols.map(function (c) { return c.k; })]).setFontWeight('bold').setBackground('#191716').setFontColor('#ffffff');
     sh.getRange(1, 1, Math.max(sh.getMaxRows(), 2), cols.length).setNumberFormat('@');
     sh.setFrozenRows(1);
+  } else if (!WH_MEMO['enc:' + nombre]) {
+    var cs = columnas_(nombre);
+    if (sh.getLastColumn() < cs.length) {
+      sh.getRange(1, 1, 1, cs.length).setValues([cs.map(function (c) { return c.k; })]).setFontWeight('bold').setBackground('#191716').setFontColor('#ffffff');
+      sh.getRange(1, 1, Math.max(sh.getMaxRows(), 2), cs.length).setNumberFormat('@');
+    }
+    WH_MEMO['enc:' + nombre] = true;
   }
   return sh;
 }

@@ -354,7 +354,7 @@
       b.estado === 'activo' && !b.ganador ? { pie: '<button class="btn peligro bloque" data-cancelar>Cancelar boleto</button>' } : {});
     var x = h.el.querySelector('[data-cancelar]');
     if (x) x.onclick = function () {
-      W.confirmar('Cancelar boleto ' + b.numero, b.puntos ? '¿Devolver los ' + b.puntos + ' puntos que costó? Escribe el motivo; queda en la auditoría.' : 'El número no se volverá a asignar. Escribe el motivo; queda en la auditoría.', { campo: 'Motivo', peligro: true, boton: 'Cancelar boleto' }).then(function (m) {
+      W.confirmar('Cancelar boleto ' + b.numero, b.puntos ? '¿Devolver los ' + b.puntos + ' puntos que costó? Escribe el motivo; queda en la auditoría.' : 'El número quedará libre para otra persona. Escribe el motivo; queda en la auditoría.', { campo: 'Motivo', peligro: true, boton: 'Cancelar boleto' }).then(function (m) {
         if (m) W.api('boletos.cancelar', { id: b.id, reintegrar: true, motivo: m }).then(function (r) { W.avisar(r.reintegro ? 'Boleto cancelado y ' + r.reintegro + ' puntos devueltos' : 'Boleto cancelado', 'exito'); h.cerrar(); A.recargar(); }).catch(function (e) { W.avisar(e.message, 'error'); });
       });
     };
@@ -364,7 +364,7 @@
   A.vistas.vender = function () {
     A.titulo('Registrar compra');
     var cliente = A.clienteVenta || null; A.clienteVenta = null;
-    var items = [], calc = null, t, calcVersion = 0;
+    var items = [], calc = null, t, calcVersion = 0, numerosCompra = {};
     var pintar = function () {
       A.vista().innerHTML = '<div class="pila">' +
         '<button class="tarjeta fila" style="width:100%;border:0;text-align:left" data-cli>' + (cliente ? '<span class="avatar">' + esc(W.iniciales(cliente.nombre)) + '</span><span class="crece"><b>' + esc(cliente.nombre) + '</b><br><span class="small muted">' + W.num(cliente.saldo) + ' puntos · toca para cambiar</span></span>' : '<span class="avatar">' + W.icono('clientes') + '</span><span class="crece"><b>Elegir cliente</b><br><span class="small muted">Busca por nombre o teléfono</span></span>') + '</button>' +
@@ -387,7 +387,8 @@
         '<div class="fila sep" style="font-size:20px;margin-top:6px"><span>Total</span><b>' + W.dinero(calc.total) + '</b></div><hr style="border-color:rgba(255,255,255,.15)">' +
         '<div class="fila sep"><span>Puntos que gana</span><b style="font-size:20px">+' + W.num(calc.puntos) + '</b></div>' +
         (calc.desglose.length ? '<div class="small" style="opacity:.8;margin-top:6px">' + calc.desglose.map(function (d) { return esc(d.concepto) + ': +' + W.num(d.puntos); }).join('<br>') + '</div>' : '') +
-        (calc.boletos.length ? '<label class="interruptor" style="border-color:rgba(255,255,255,.15);color:#fff;margin-top:8px">Dar ' + calc.boletos.map(function (b) { return b.cantidad + ' boleto(s) para ' + esc(b.titulo); }).join(', ') + '<input type="checkbox" data-boletos checked></label>' : '');
+        (calc.boletos.length ? '<label class="interruptor" style="border-color:rgba(255,255,255,.15);color:#fff;margin-top:8px">Dar ' + calc.boletos.map(function (b) { return b.cantidad + ' boleto(s) para ' + esc(b.titulo); }).join(', ') + '<input type="checkbox" data-boletos checked></label>' +
+          calc.boletos.map(function (b) { var n = numerosCompra[b.sorteoId]; if (n && n.length !== b.cantidad) { delete numerosCompra[b.sorteoId]; n = null; } return '<button type="button" class="btn claro bloque" style="margin-top:8px" data-nums="' + b.sorteoId + '" data-cant="' + b.cantidad + '">' + (n ? 'Números: ' + esc(n.join(', ')) + ' · cambiar' : 'Elegir ' + (b.cantidad > 1 ? 'los ' + b.cantidad + ' números' : 'el número') + ' de ' + esc(b.titulo)) + '</button>'; }).join('') : '');
     };
     var recalcular = function () {
       calc = null; var r = A.vista().querySelector('[data-resumen]'); if (r) r.innerHTML = resumenHtml();
@@ -412,6 +413,13 @@
     A.vista().onchange = function (ev) { if (ev.target.name === 'fecha') recalcular(); };
     A.vista().onclick = function (ev) {
       var e = ev.target.closest('button'); if (!e) return;
+      if (e.dataset.nums) {
+        var sid = e.dataset.nums, cant = Number(e.dataset.cant);
+        return A.elegirNumeros(sid, cant, 'Elige ' + cant + ' número' + (cant > 1 ? 's' : '')).then(function (n) {
+          if (!n) return;
+          return W.api('sorteos.tablero', { id: sid }).then(function (t2) { numerosCompra[sid] = n.map(function (k) { return W.numeroTxt(k, t2.digitos); }); var r = A.vista().querySelector('[data-resumen]'); if (r) r.innerHTML = resumenHtml(); });
+        });
+      }
       if (e.hasAttribute('data-cli')) return A.elegirCliente().then(function (c) { if (c) { cliente = c; pintar(); recalcular(); } });
       if (e.hasAttribute('data-agregar')) return agregarDelCatalogo();
       if (e.hasAttribute('data-libre')) {
@@ -434,8 +442,8 @@
         var opId = e.dataset.op || (e.dataset.op = W.idOp()); // mismo opId si se vuelve a tocar: no se duplica
         var bol = A.vista().querySelector('[data-boletos]');
         W.ocupado(e, function () {
-          return W.api('compras.registrar', { clienteId: cliente.id, items: items, fecha: W.deLocal(A.vista().querySelector('[name=fecha]').value), notas: A.vista().querySelector('[name=notas]').value, otorgarBoletos: bol ? bol.checked : true }, { opId: opId }).then(function (r) {
-            items = []; calc = null;
+          return W.api('compras.registrar', { clienteId: cliente.id, items: items, fecha: W.deLocal(A.vista().querySelector('[name=fecha]').value), notas: A.vista().querySelector('[name=notas]').value, otorgarBoletos: bol ? bol.checked : true, numeros: numerosCompra }, { opId: opId }).then(function (r) {
+            items = []; calc = null; numerosCompra = {};
             var msg = 'Hola ' + cliente.nombre.split(' ')[0] + ', gracias por tu compra de ' + W.dinero(r.compra.total) + '. Ganaste ' + W.num(r.compra.puntos) + ' puntos' + (r.boletos.length ? ' y ' + r.boletos.length + ' boleto(s) para el sorteo' : '') + '. Tu saldo es de ' + W.num(r.saldo.saldo) + ' puntos. Consulta tu cuenta aquí: ' + A.enlaceCliente(cliente);
             A.vista().innerHTML = '<div class="tarjeta centro pila" style="padding:26px 18px"><div class="avatar" style="margin:0 auto;background:var(--verde2);color:var(--verde);width:64px;height:64px">' + W.icono('check') + '</div><h2>Compra registrada</h2><p>' + esc(cliente.nombre) + ' · <b>' + W.dinero(r.compra.total) + '</b></p><p class="saldo" style="font-size:34px">+' + W.num(r.compra.puntos) + ' pts</p>' +
               (r.boletos.length ? '<p>Boletos: <b>' + r.boletos.join(', ') + '</b></p>' : '') + (r.avisos.length ? '<p class="small chip ambar">' + esc(r.avisos.join(' · ')) + '</p>' : '') + '<p class="small muted">Saldo nuevo: ' + W.num(r.saldo.saldo) + ' puntos</p>' +

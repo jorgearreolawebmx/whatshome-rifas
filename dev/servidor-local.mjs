@@ -76,7 +76,7 @@ function Sheet(ssId, nombre) {
     return api;
   };
   return {
-    getRange: rango, setFrozenRows: () => {}, getMaxRows: () => 1000, clear: () => { sh().rows = []; },
+    getRange: rango, setFrozenRows: () => {}, getMaxRows: () => 1000, getLastColumn: () => sh().rows.reduce((m, r) => Math.max(m, (r || []).length), 0), clear: () => { sh().rows = []; },
     getLastRow: () => { const rows = sh().rows; let n = rows.length; while (n > 0 && (!rows[n - 1] || rows[n - 1].every((v) => v === '' || v == null))) n--; return n; },
     deleteRow: (n) => { sh().rows.splice(n - 1, 1); }
   };

@@ -121,6 +121,11 @@
   W.cargandoHtml = function (t) { return '<div class="cargando"><div class="giro"></div>' + (t ? '<p class="small">' + W.esc(t) + '</p>' : '') + '</div>'; };
   W.vacioHtml = function (titulo, texto) { return '<div class="vacio"><b>' + W.esc(titulo) + '</b>' + W.esc(texto || '') + '</div>'; };
 
+  var PILA = [], IGNORAR = 0;
+  window.addEventListener('popstate', function () {
+    if (IGNORAR > 0) { IGNORAR--; return; }
+    var arriba = PILA[PILA.length - 1]; if (arriba) arriba();
+  });
   /** Hoja modal (abajo hacia arriba). Devuelve { el, cuerpo, pie, cerrar }. */
   W.hoja = function (titulo, html, op) {
     op = op || {};
@@ -133,15 +138,14 @@
     var cerrada = false;
     var cerrar = function () {
       if (cerrada) return; cerrada = true;
+      var k = PILA.indexOf(cerrar); if (k >= 0) PILA.splice(k, 1);
       velo.classList.remove('abierto'); h.classList.remove('abierta');
       setTimeout(function () { velo.remove(); h.remove(); if (!document.querySelector('.hoja')) document.body.style.overflow = ''; }, 260);
-      window.removeEventListener('popstate', alVolver);
       if (op.alCerrar) op.alCerrar();
     };
-    // El botón "atrás" del teléfono cierra la hoja en lugar de salir del panel.
-    var alVolver = function () { cerrar(); };
-    history.pushState({ hoja: true }, ''); window.addEventListener('popstate', alVolver);
-    var cerrarYVolver = function () { if (!cerrada) { window.removeEventListener('popstate', alVolver); cerrar(); if (history.state && history.state.hoja) history.back(); } };
+    // El botón "atrás" del teléfono cierra solo la hoja de arriba (pila), en lugar de salir del panel.
+    PILA.push(cerrar); history.pushState({ hoja: true }, '');
+    var cerrarYVolver = function () { if (!cerrada) { cerrar(); if (history.state && history.state.hoja) { IGNORAR++; history.back(); } } };
     velo.addEventListener('click', cerrarYVolver);
     h.querySelector('.cerrar').addEventListener('click', cerrarYVolver);
     return { el: h, cuerpo: h.querySelector('.hoja-cuerpo'), pie: h.querySelector('.hoja-pie'), cerrar: cerrarYVolver };
@@ -209,4 +213,62 @@
     return Promise.resolve();
   };
   W.whatsapp = function (numero, texto) { return 'https://wa.me/' + String(numero || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(texto || ''); };
+
+  /* ---------------- tablero de números de un sorteo ----------------
+   * t: { total, digitos, ocupados, apartados, mios } (en el panel ocupados/apartados traen { n, nombre, ... }).
+   * op: { max, alCambiar(seleccion), alOcupado(info), soloVer }. Devuelve { seleccion(), limpiar() }. */
+  W.numeroTxt = function (n, digitos) { return String(n).padStart(digitos || 1, '0'); };
+  W.tablero = function (cont, t, op) {
+    op = op || {};
+    var BLOQUE = 100, sel = [], info = {}, mios = {};
+    (t.ocupados || []).forEach(function (o) { var n = typeof o === 'object' ? o.n : o; info[n] = { tipo: 'ocupado', dato: o }; });
+    (t.apartados || []).forEach(function (o) { var n = typeof o === 'object' ? o.n : o; info[n] = { tipo: 'apartado', dato: o }; });
+    (t.mios || []).forEach(function (n) { mios[n] = true; });
+    var libres = t.total - Object.keys(info).length, bloque = 0, bloques = Math.ceil(t.total / BLOQUE);
+    var txt = function (n) { return W.numeroTxt(n, t.digitos); };
+    cont.innerHTML = '<div class="tablero-cab"><span class="small"><b>' + W.num(libres) + '</b> libres de ' + W.num(t.total) + '</span>' +
+      '<input class="buscar-num" type="search" inputmode="numeric" placeholder="Buscar número" aria-label="Buscar número"></div>' +
+      '<div class="leyenda"><span><i class="l-libre"></i>Libre</span><span><i class="l-ocupado"></i>Ocupado</span>' + (t.mios ? '<span><i class="l-mio"></i>Tuyo</span>' : '') + '<span><i class="l-apartado"></i>Apartado</span>' + (op.soloVer ? '' : '<span><i class="l-sel"></i>Elegido</span>') + '</div>' +
+      (bloques > 1 ? '<div class="filtros bloques"></div>' : '') + '<div class="tablero"></div><p class="small centro tablero-sel"></p>';
+    var grid = cont.querySelector('.tablero'), pie = cont.querySelector('.tablero-sel'), barra = cont.querySelector('.bloques');
+    var pintarBloques = function () {
+      if (!barra) return;
+      var h = '';
+      for (var i = 0; i < bloques; i++) { var a = i * BLOQUE + 1, b = Math.min(t.total, (i + 1) * BLOQUE); h += '<button data-b="' + i + '"' + (i === bloque ? ' class="activo"' : '') + '>' + txt(a) + '–' + txt(b) + '</button>'; }
+      barra.innerHTML = h;
+    };
+    var pintar = function (resaltar) {
+      var a = bloque * BLOQUE + 1, b = Math.min(t.total, a + BLOQUE - 1), h = '';
+      for (var n = a; n <= b; n++) {
+        var i = info[n], c = mios[n] ? 'mio' : i ? i.tipo : 'libre';
+        if (sel.indexOf(n) >= 0) c += ' sel';
+        if (resaltar === n) c += ' busca';
+        h += '<button type="button" class="num ' + c + '" data-n="' + n + '" aria-label="Número ' + txt(n) + (i ? (mios[n] ? ', tuyo' : ', ocupado') : ', libre') + '">' + txt(n) + '</button>';
+      }
+      grid.innerHTML = h;
+      pie.innerHTML = op.soloVer ? '' : sel.length ? 'Elegidos: <b>' + sel.map(txt).join(', ') + '</b>' + (op.max ? ' (' + sel.length + ' de ' + op.max + ')' : '') : (op.max ? 'Toca ' + (op.max > 1 ? 'hasta ' + op.max + ' números libres' : 'un número libre') : 'Toca los números libres que quieras');
+    };
+    pintarBloques(); pintar();
+    if (barra) barra.onclick = function (ev) { var x = ev.target.closest('[data-b]'); if (!x) return; bloque = Number(x.dataset.b); pintarBloques(); pintar(); };
+    cont.querySelector('.buscar-num').oninput = function () {
+      var n = Number(this.value.replace(/\D/g, ''));
+      if (!(n >= 1 && n <= t.total)) return pintar();
+      bloque = Math.floor((n - 1) / BLOQUE); pintarBloques(); pintar(n);
+      var el = grid.querySelector('[data-n="' + n + '"]'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    };
+    grid.onclick = function (ev) {
+      var x = ev.target.closest('[data-n]'); if (!x) return;
+      var n = Number(x.dataset.n);
+      if (info[n] || mios[n]) { if (op.alOcupado) op.alOcupado(n, info[n] ? info[n].dato : null, !!mios[n]); return; }
+      if (op.soloVer) return;
+      var k = sel.indexOf(n);
+      if (k >= 0) sel.splice(k, 1);
+      else if (op.max === 1) sel = [n];
+      else if (op.max && sel.length >= op.max) return W.avisar('Ya elegiste ' + op.max + ' número(s). Quita uno para cambiarlo.', 'error');
+      else sel.push(n);
+      sel.sort(function (p, q) { return p - q; });
+      pintar(); if (op.alCambiar) op.alCambiar(sel.slice());
+    };
+    return { seleccion: function () { return sel.slice(); }, limpiar: function () { sel = []; pintar(); if (op.alCambiar) op.alCambiar([]); }, texto: function (lista) { return (lista || sel).map(txt).join(', '); } };
+  };
 })();
