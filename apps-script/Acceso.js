@@ -192,7 +192,18 @@ function confirmarRecuperacion_(datos) {
 
 /* ------------------------------------------------------------------ empleados (permisos limitados) */
 function listarUsuarios_() {
-  return filas_('usuarios').map(function (u) { return { id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, permisos: perfilUsuario_(u).permisos, estado: u.estado, creado: u.creado }; });
+  return filas_('usuarios').filter(function (u) { return u.estado !== 'eliminado'; }).map(function (u) { return { id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, permisos: perfilUsuario_(u).permisos, estado: u.estado, creado: u.creado }; });
+}
+/** Eliminar empleado: ya no puede entrar y desaparece de la lista. La cuenta de la administradora no se puede eliminar. */
+function eliminarUsuario_(ctx, d) {
+  return conBloqueo_(function () {
+    var u = requerido_('usuarios', d.id, 'No se encontró el empleado.');
+    if (u.rol === 'admin') throw new Error('La cuenta de administradora no se puede eliminar.');
+    actualizar_('usuarios', u, { estado: 'eliminado' });
+    filas_('sesiones').filter(function (x) { return x.usuarioId === u.id && x.estado === 'activa'; }).forEach(function (x) { actualizar_('sesiones', x, { estado: 'cerrada' }); });
+    auditar_(ctx.usuario.id, 'eliminar-empleado', 'usuarios', u.id, u.usuario);
+    return { eliminado: true };
+  });
 }
 function guardarUsuario_(ctx, d) {
   return conBloqueo_(function () {

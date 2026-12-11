@@ -77,7 +77,7 @@ function listarClientes_(d) {
 function verCliente_(id) {
   var c = requerido_('clientes', id, 'No se encontró el cliente.');
   var sorteos = porId_(filas_('sorteos'));
-  var compras = filas_('compras').filter(function (x) { return x.clienteId === id; }).sort(porFechaDesc_('fecha'));
+  var compras = filas_('compras').filter(function (x) { return x.clienteId === id && x.estado !== 'eliminada'; }).sort(porFechaDesc_('fecha'));
   var detalles = filas_('detalles');
   return {
     cliente: vistaCliente_(c, saldos_()),
@@ -276,11 +276,7 @@ function estadoGenerico_(ctx, tabla, d, entidad) {
 function eliminarProducto_(ctx, d) {
   return conBloqueo_(function () {
     var p = requerido_('productos', d.id);
-    if (filas_('detalles').some(function (x) { return x.productoId === p.id; })) {
-      actualizar_('productos', p, { estado: 'archivado', actualizado: ahoraIso_() });
-      auditar_(ctx.usuario.id, 'archivar-producto', 'productos', p.id, 'Tiene compras: se archivó en lugar de eliminarse');
-      return { archivado: true };
-    }
+    // Las compras guardan nombre, precio y puntos congelados: el historial no cambia.
     actualizar_('productos', p, { estado: 'eliminado', actualizado: ahoraIso_() });
     auditar_(ctx.usuario.id, 'eliminar-producto', 'productos', p.id, p.nombre);
     return { eliminado: true };
@@ -486,6 +482,7 @@ function listarCompras_(d) {
   var clientes = porId_(filas_('clientes')), detalles = filas_('detalles');
   var desde = d.desde ? tiempo_(d.desde) : 0, hasta = d.hasta ? tiempo_(d.hasta) : Infinity;
   var lista = filas_('compras').filter(function (c) {
+    if (c.estado === 'eliminada') return false;
     if (d.clienteId && c.clienteId !== d.clienteId) return false;
     if (d.estado && c.estado !== d.estado) return false;
     var t = tiempo_(c.fecha);
@@ -507,6 +504,19 @@ function cancelarCompra_(ctx, d) {
     filas_('boletos').filter(function (b) { return b.refId === c.id && b.estado === 'activo'; }).forEach(function (b) { actualizar_('boletos', b, { estado: 'cancelado', cancelado: ahoraIso_() }); cancelados++; });
     auditar_(ctx.usuario.id, 'cancelar-compra', 'compras', c.id, { motivo: motivo, puntosRevertidos: otorgados, boletosCancelados: cancelados });
     return { puntosRevertidos: otorgados, boletosCancelados: cancelados, saldo: saldo_(c.clienteId) };
+  });
+}
+
+/** Eliminar compra: si estaba activa primero se cancela (quita sus puntos y boletos) y después desaparece de las listas. */
+function eliminarCompra_(ctx, d) {
+  return conBloqueo_(function () {
+    var c = requerido_('compras', d.id, 'No se encontró la compra.');
+    if (c.estado === 'eliminada') return { eliminada: true };
+    var r = { puntosRevertidos: 0, boletosCancelados: 0 };
+    if (c.estado !== 'cancelada') r = cancelarCompra_(ctx, { id: c.id, motivo: d.motivo || 'Compra eliminada' });
+    actualizar_('compras', buscar_('compras', c.id), { estado: 'eliminada' });
+    auditar_(ctx.usuario.id, 'eliminar-compra', 'compras', c.id, { motivo: d.motivo || '' });
+    return { eliminada: true, puntosRevertidos: r.puntosRevertidos, boletosCancelados: r.boletosCancelados };
   });
 }
 
@@ -696,6 +706,25 @@ function estadoSorteo_(ctx, d) {
     return { estado: estado, puntosReintegrados: reintegrados };
   });
 }
+/** Eliminar sorteo: desaparece de las listas y del portal. Si aún no se realizaba, libera los boletos y devuelve los puntos canjeados. */
+function eliminarSorteo_(ctx, d) {
+  return conBloqueo_(function () {
+    var s = requerido_('sorteos', d.id, 'No se encontró el sorteo.');
+    if (s.estado === 'eliminado') return { eliminado: true };
+    var reintegrados = 0, cancelados = 0, rechazadas = 0;
+    if (!s.resultado) {
+      filas_('boletos').filter(function (b) { return b.sorteoId === s.id && b.estado === 'activo'; }).forEach(function (b) {
+        actualizar_('boletos', b, { estado: 'cancelado', cancelado: ahoraIso_() }); cancelados++;
+        if (b.puntos > 0) { movimiento_(b.clienteId, 'reintegro', b.puntos, 'Reintegro: sorteo eliminado ' + s.titulo, 'boleto', b.id, ctx.usuario.id); reintegrados += b.puntos; }
+      });
+    }
+    filas_('canjes').filter(function (x) { return x.sorteoId === s.id && x.estado === 'pendiente'; }).forEach(function (x) { actualizar_('canjes', x, { estado: 'rechazado', resuelto: ahoraIso_(), usuario: ctx.usuario.id, nota: 'Sorteo eliminado' }); rechazadas++; });
+    actualizar_('sorteos', s, { estado: 'eliminado', actualizado: ahoraIso_() });
+    publicacion_('sorteo', s.id, 'eliminado', ctx.usuario.id);
+    auditar_(ctx.usuario.id, 'eliminar-sorteo', 'sorteos', s.id, { titulo: s.titulo, boletosCancelados: cancelados, puntosReintegrados: reintegrados, solicitudesRechazadas: rechazadas });
+    return { eliminado: true, boletosCancelados: cancelados, puntosReintegrados: reintegrados };
+  });
+}
 function participantesSorteo_(d) {
   var s = requerido_('sorteos', d.id, 'No se encontró el sorteo.'), clientes = porId_(filas_('clientes'));
   var porCliente = {};
@@ -877,11 +906,6 @@ function listarPublicaciones_(tabla, d) {
 function eliminarPublicacion_(ctx, tabla, entidad, d) {
   return conBloqueo_(function () {
     var o = requerido_(tabla, d.id);
-    if (tabla === 'actividades' && filas_('participaciones').some(function (p) { return p.actividadId === o.id; })) {
-      actualizar_(tabla, o, { estado: 'archivado' });
-      auditar_(ctx.usuario.id, 'archivar-' + entidad, tabla, o.id, 'Tiene participaciones: se archivó');
-      return { archivado: true };
-    }
     actualizar_(tabla, o, { estado: 'eliminado' });
     publicacion_(entidad, o.id, 'eliminado', ctx.usuario.id);
     auditar_(ctx.usuario.id, 'eliminar-' + entidad, tabla, o.id, o.titulo);
@@ -954,7 +978,7 @@ function portal_(token) {
   var c = clientePorToken_(token), f = feed_(), aj = ajustes_(), sorteos = porId_(filas_('sorteos'));
   var leidos = {};
   filas_('lecturas').forEach(function (l) { if (l.clienteId === c.id) leidos[l.anuncioId] = true; });
-  var misBoletos = filas_('boletos').filter(function (b) { return b.clienteId === c.id; }).map(function (b) { return vistaBoleto_(b, sorteos[b.sorteoId]); });
+  var misBoletos = filas_('boletos').filter(function (b) { return b.clienteId === c.id && sorteos[b.sorteoId] && sorteos[b.sorteoId].estado !== 'eliminado'; }).map(function (b) { return vistaBoleto_(b, sorteos[b.sorteoId]); });
   var detalles = filas_('detalles');
   var foto = null;
   if (c.fotoId) { try { foto = datosFoto_({ id: c.fotoId }).dataUrl; } catch (e) { foto = null; } }
@@ -963,7 +987,7 @@ function portal_(token) {
     cliente: { nombre: c.nombre, alias: c.alias, desde: c.creado, foto: foto },
     puntos: saldo_(c.id), reservados: puntosReservados_(c.id),
     movimientos: filas_('movimientos').filter(function (m) { return m.clienteId === c.id; }).sort(porFechaDesc_('fecha')).slice(0, 60).map(function (m) { return { fecha: m.fecha, tipo: m.tipo, puntos: m.puntos, concepto: m.concepto }; }),
-    compras: filas_('compras').filter(function (x) { return x.clienteId === c.id; }).sort(porFechaDesc_('fecha')).slice(0, 40).map(function (x) { var v = vistaCompra_(x, detalles); delete v.notas; return v; }),
+    compras: filas_('compras').filter(function (x) { return x.clienteId === c.id && x.estado !== 'eliminada'; }).sort(porFechaDesc_('fecha')).slice(0, 40).map(function (x) { var v = vistaCompra_(x, detalles); delete v.notas; return v; }),
     boletos: misBoletos,
     canjes: filas_('canjes').filter(function (x) { return x.clienteId === c.id; }).sort(porFechaDesc_('creado')).slice(0, 20).map(function (x) { return { sorteoId: x.sorteoId, cantidad: x.cantidad, puntos: x.puntos, estado: x.estado, creado: x.creado }; }),
     sorteos: f.sorteos,

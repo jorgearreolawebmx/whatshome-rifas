@@ -123,7 +123,7 @@
       h.el.querySelectorAll('[data-guardar]').forEach(function (b) { b.onclick = function () { guardar(b, b.dataset.guardar); }; });
       h.el.querySelectorAll('[data-acc]').forEach(function (b) {
         b.onclick = function () {
-          if (b.dataset.acc === 'eliminar') W.confirmar('Eliminar producto', 'Si el producto tiene compras registradas se archivará para conservar el historial.', { peligro: true, boton: 'Eliminar' }).then(function (s) { if (s) W.api('productos.eliminar', { id: p.id }).then(function (r) { W.avisar(r.archivado ? 'Tiene compras: se archivó' : 'Producto eliminado', 'exito'); h.cerrar(); if (A.alGuardarProducto) A.alGuardarProducto(); }).catch(err); });
+          if (b.dataset.acc === 'eliminar') W.confirmar('Eliminar producto', 'Desaparecerá del catálogo y de la tienda. Las compras que ya lo incluyen conservan su nombre y precio.', { peligro: true, boton: 'Eliminar' }).then(function (s) { if (s) W.api('productos.eliminar', { id: p.id }).then(function (r) { W.avisar('Producto eliminado', 'exito'); h.cerrar(); if (A.alGuardarProducto) A.alGuardarProducto(); }).catch(err); });
           else W.api('productos.estado', { id: p.id, estado: 'finalizado' }).then(function () { W.avisar('Descuento finalizado: vuelve al precio normal', 'exito'); h.cerrar(); if (A.alGuardarProducto) A.alGuardarProducto(); }).catch(err);
         };
       });
@@ -298,7 +298,7 @@
             '<p class="small muted" style="margin:4px 0 8px">' + W.fecha(s.fechaSorteo, true) + ' · ' + esc(s.premios.join(', ')) + '</p><div class="barra"><i style="width:' + porcentaje + '%"></i></div><p class="tiny muted" style="margin:6px 0 0">' + W.num(s.asignados) + ' de ' + W.num(s.totalBoletos) + ' boletos · ' + s.participantes + ' participantes' + (s.costoPuntos ? ' · ' + s.costoPuntos + ' pts por boleto' : '') + '</p>' +
             (s.estado === 'publicado' || s.estado === 'pausado' ? W.cuentaHtml(s.fechaSorteo) : '') + (s.resultado ? '<p class="small" style="margin:10px 0 0">🏆 ' + s.resultado.ganadores.map(function (g) { return esc(g.premio) + ': <b>' + esc(g.numero) + '</b> ' + esc(g.nombre); }).join(' · ') + '</p>' : '') + '</button>';
         }).join('') : W.vacioHtml('Sin sorteos', 'Crea el primero con el botón de abajo.');
-        A.vista().onclick = function (ev) { var b = ev.target.closest('[data-i]'); if (b) detalleSorteo(r[b.dataset.i], cargar); };
+        A.vista().onclick = function (ev) { var b = ev.target.closest('[data-i]'); if (b && r[b.dataset.i]) detalleSorteo(r[b.dataset.i], cargar); };
       });
     };
     A.fab('Nuevo sorteo', 'mas2', function () { editarSorteo(null, cargar); });
@@ -336,11 +336,16 @@
       '<div class="kpis"><div class="kpi"><b>' + W.num(s.asignados) + '</b><span>Boletos asignados</span></div><div class="kpi"><b>' + W.num(s.disponibles) + '</b><span>Disponibles</span></div><div class="kpi"><b>' + s.participantes + '</b><span>Participantes</span></div><div class="kpi"><b>' + (s.costoPuntos || '—') + '</b><span>Pts por boleto</span></div></div>' +
       (s.resultado ? '<div class="tarjeta"><b>Resultado oficial</b>' + s.resultado.ganadores.map(function (g) { return '<p class="small">' + esc(g.premio) + ': boleto <b>' + esc(g.numero) + '</b> · ' + esc(g.nombre) + '</p>'; }).join('') + '<p class="tiny muted">' + W.fecha(s.resultado.fecha, true) + ' · ' + s.resultado.participantes + ' boletos participaron · ' + esc(s.resultado.metodo) + '</p></div>' : '') +
       (!s.resultado && ['publicado', 'cerrado', 'pausado'].indexOf(s.estado) >= 0 ? (llego ? '<button class="btn rojo bloque" data-sortear>' + W.icono('sorteo') + ' Realizar sorteo oficial</button>' : '<p class="small muted centro">El botón para realizar el sorteo aparece cuando llegue la fecha y hora.</p>') : '') +
-      '<div class="grid2">' + botones.map(function (b) { return '<button class="btn ' + b[2] + '" data-estado="' + b[0] + '">' + b[1] + '</button>'; }).join('') + (s.resultado ? '' : '<button class="btn claro" data-editar>Editar</button>') + '<button class="btn claro" data-part>Participantes</button></div>' + (s.resultado ? '' : '<button class="btn rojo bloque" data-tablero>' + W.icono('boleto') + ' Tablero de números</button>') + '<div data-lista></div></div>', { completa: true });
+      '<div class="grid2">' + botones.map(function (b) { return '<button class="btn ' + b[2] + '" data-estado="' + b[0] + '">' + b[1] + '</button>'; }).join('') + (s.resultado ? '' : '<button class="btn claro" data-editar>Editar</button>') + '<button class="btn claro" data-part>Participantes</button></div>' + (s.resultado ? '' : '<button class="btn rojo bloque" data-tablero>' + W.icono('boleto') + ' Tablero de números</button>') + '<button class="btn peligro bloque" data-eliminar>' + W.icono('basura') + ' Eliminar sorteo</button><div data-lista></div></div>', { completa: true });
     h.el.onclick = function (ev) {
       var b = ev.target.closest('button'); if (!b) return;
       if (b.hasAttribute('data-editar')) { h.cerrar(); return editarSorteo(s, recargar); }
       if (b.hasAttribute("data-tablero")) { h.cerrar(); A.tablero(s); return; }
+      if (b.hasAttribute('data-eliminar')) {
+        return W.confirmar('Eliminar «' + s.titulo + '»', s.resultado ? 'El sorteo desaparecerá de tu lista y de los portales. El resultado queda guardado en la auditoría.' : 'El sorteo desaparecerá de tu lista y de los portales. ' + (s.asignados ? 'Sus ' + s.asignados + ' boletos se cancelarán y los puntos canjeados se devolverán a cada cliente.' : 'No tiene boletos asignados.'), { peligro: true, boton: 'Eliminar sorteo' }).then(function (ok) {
+          if (ok) W.api('sorteos.eliminar', { id: s.id }).then(function (r) { W.avisar('Sorteo eliminado' + (r.puntosReintegrados ? ': se devolvieron ' + W.num(r.puntosReintegrados) + ' puntos' : ''), 'exito'); h.cerrar(); recargar(); }).catch(err);
+        });
+      }
       if (b.hasAttribute('data-part')) {
         var l = h.el.querySelector('[data-lista]'); l.innerHTML = W.cargandoHtml();
         return W.api('sorteos.participantes', { id: s.id }).then(function (p) { l.innerHTML = p.length ? '<div class="lista">' + p.map(function (x) { return '<div class="item" style="display:block"><b>' + esc(x.nombre) + '</b> <span class="small muted">' + x.boletos.filter(function (b2) { return b2.estado === 'activo'; }).length + ' activos</span><div class="boletos" style="margin-top:6px">' + x.boletos.map(function (b2) { return '<span class="boleto ' + (b2.estado !== 'activo' ? 'cancelado' : '') + (b2.ganador ? ' ganador' : '') + '">' + esc(b2.numero) + '</span>'; }).join('') + '</div></div>'; }).join('') + '</div>' : W.vacioHtml('Sin participantes', ''); }).catch(err);
@@ -439,7 +444,7 @@
       var b = ev.target.closest('button'); if (!b) return;
       if (b.hasAttribute('data-addprod')) A.elegirProducto().then(function (p) { if (p && !productos.some(function (q) { return q.id === p.id; })) { productos.push(p); pintarProds(); if (!f.precioNormal.value) f.precioNormal.value = p.precio.precio; } });
       if (b.dataset.qp != null) { productos.splice(Number(b.dataset.qp), 1); pintarProds(); }
-      if (b.hasAttribute('data-eliminar')) W.confirmar('Eliminar ' + c.uno, 'Dejará de verse en los portales.', { peligro: true, boton: 'Eliminar' }).then(function (s) { if (s) W.api(tabla + '.eliminar', { id: x.id }).then(function (r) { W.avisar(r.archivado ? 'Tiene participaciones: se archivó' : 'Eliminado', 'exito'); h.cerrar(); alGuardar(); }).catch(err); });
+      if (b.hasAttribute('data-eliminar')) W.confirmar('Eliminar ' + c.uno, 'Dejará de verse en los portales.', { peligro: true, boton: 'Eliminar' }).then(function (s) { if (s) W.api(tabla + '.eliminar', { id: x.id }).then(function (r) { W.avisar('Eliminado', 'exito'); h.cerrar(); alGuardar(); }).catch(err); });
       if (b.hasAttribute('data-part')) {
         var pl = h.el.querySelector('[data-plist]'); pl.innerHTML = W.cargandoHtml();
         W.api('actividades.participantes', { id: x.id }).then(function (p) {
@@ -545,7 +550,9 @@
         var mods = [['inicio', 'Inicio'], ['clientes', 'Clientes'], ['compras', 'Compras'], ['productos', 'Catálogo'], ['puntos', 'Puntos'], ['canjes', 'Canjes y boletos'], ['sorteos', 'Sorteos'], ['promociones', 'Promociones'], ['anuncios', 'Anuncios'], ['actividades', 'Actividades'], ['fotos', 'Fotografías'], ['reportes', 'Reportes']];
         var h = W.hoja(u.id ? 'Editar empleado' : 'Nuevo empleado', '<form class="pila">' + A.campo('Nombre', A.input('nombre', u.nombre, 'text', 'required')) + (u.id ? '' : A.campo('Usuario', A.input('usuario', '', 'text', 'autocapitalize="none" required'), 'Con este usuario entrará (botón “Entrar como empleado”).')) +
           A.campo(u.id ? 'Contraseña nueva (opcional)' : 'Contraseña', '<input type="password" name="clave" autocomplete="new-password" minlength="10"' + (u.id ? '' : ' required') + '>') +
-          '<div class="campo"><span>Puede usar</span>' + mods.map(function (m) { return '<label class="interruptor">' + m[1] + '<input type="checkbox" data-perm value="' + m[0] + '"' + (u.permisos.indexOf(m[0]) >= 0 ? ' checked' : '') + '></label>'; }).join('') + '</div>' + (u.id ? A.interruptor('activo', 'Acceso activo', u.estado === 'activo') : '') + '</form>', { completa: true, pie: '<button class="btn rojo bloque" data-ok>Guardar</button>' });
+          '<div class="campo"><span>Puede usar</span>' + mods.map(function (m) { return '<label class="interruptor">' + m[1] + '<input type="checkbox" data-perm value="' + m[0] + '"' + (u.permisos.indexOf(m[0]) >= 0 ? ' checked' : '') + '></label>'; }).join('') + '</div>' + (u.id ? A.interruptor('activo', 'Acceso activo', u.estado === 'activo') : '') + (u.id && u.rol !== 'admin' ? '<button type="button" class="btn peligro bloque" data-eliminar>' + W.icono('basura') + ' Eliminar empleado</button>' : '') + '</form>', { completa: true, pie: '<button class="btn rojo bloque" data-ok>Guardar</button>' });
+        var del = h.el.querySelector('[data-eliminar]');
+        if (del) del.onclick = function () { W.confirmar('Eliminar a ' + u.nombre, 'Ya no podrá entrar al panel y desaparecerá de la lista. Lo que registró queda en la auditoría.', { peligro: true, boton: 'Eliminar' }).then(function (s) { if (s) W.api('usuarios.eliminar', { id: u.id }).then(function () { W.avisar('Empleado eliminado', 'exito'); h.cerrar(); pintarUsuarios(); }).catch(err); }); };
         h.el.querySelector('[data-ok]').onclick = function () {
           var fe = h.el.querySelector('form'), d = A.valores(fe); d.id = u.id; d.permisos = Array.prototype.map.call(fe.querySelectorAll('[data-perm]:checked'), function (x) { return x.value; }); if (u.id) d.estado = d.activo ? 'activo' : 'inactivo';
           W.ocupado(this, function () { return W.api('usuarios.guardar', d, { reintentos: 0 }).then(function () { W.avisar('Empleado guardado', 'exito'); h.cerrar(); pintarUsuarios(); }).catch(err); });

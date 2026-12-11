@@ -526,7 +526,12 @@
         '<table class="tabla"><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Importe</th></tr>' + x.lineas.map(function (l) { return '<tr><td>' + esc(l.nombre) + (l.descuento ? '<br><span class="tiny muted">desc. ' + W.dinero(l.descuento) + '</span>' : '') + '</td><td class="num">' + l.cantidad + '</td><td class="num">' + W.dinero(l.importe) + '</td></tr>'; }).join('') + '<tr><td><b>Total</b></td><td></td><td class="num"><b>' + W.dinero(x.total) + '</b></td></tr></table>' +
         '<div class="tarjeta plana small"><b>Puntos: +' + W.num(x.puntos) + '</b><br>' + (x.desglose || []).map(function (d) { return esc(d.concepto) + ': +' + W.num(d.puntos); }).join('<br>') + (x.boletos ? '<br>Boletos otorgados: ' + x.boletos : '') + '</div>' +
         (x.notas ? '<p class="small">Notas: ' + esc(x.notas) + '</p>' : '') + (x.estado === 'cancelada' ? '<p class="small chip rojo">Cancelada ' + W.fecha(x.canceladaEn, true) + ': ' + esc(x.motivo) + '</p>' : '') + '</div>',
-        x.estado !== 'cancelada' ? { pie: '<button class="btn peligro bloque" data-cancelar>Cancelar compra</button>', alCerrar: function () { ok(cambio); } } : { alCerrar: function () { ok(cambio); } });
+        { pie: (x.estado !== 'cancelada' ? '<button class="btn claro" data-cancelar>Cancelar compra</button>' : '') + '<button class="btn peligro" data-eliminar>' + W.icono('basura') + ' Eliminar</button>', alCerrar: function () { ok(cambio); } });
+      h.el.querySelector('[data-eliminar]').onclick = function () {
+        W.confirmar('Eliminar compra', (x.estado !== 'cancelada' ? 'Se quitarán los ' + x.puntos + ' puntos que generó y se cancelarán sus boletos. ' : '') + 'La compra desaparecerá de las listas y de los reportes. Queda registrada en la auditoría.', { campo: 'Motivo', peligro: true, boton: 'Eliminar compra' }).then(function (m) {
+          if (m) W.api('compras.eliminar', { id: x.id, motivo: m }).then(function (r) { cambio = true; W.avisar('Compra eliminada' + (r.puntosRevertidos ? ': −' + r.puntosRevertidos + ' puntos' : ''), 'exito'); h.cerrar(); }).catch(function (e) { W.avisar(e.message, 'error'); });
+        });
+      };
       var b = h.el.querySelector('[data-cancelar]');
       if (b) b.onclick = function () {
         W.confirmar('Cancelar compra', 'Se descontarán los ' + x.puntos + ' puntos que generó y se cancelarán sus boletos. La compra queda en el historial como cancelada.', { campo: 'Motivo', peligro: true, boton: 'Cancelar compra' }).then(function (m) {

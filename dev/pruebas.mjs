@@ -276,8 +276,14 @@ await prueba('cancelar compra: movimientos compensatorios y auditoría', async (
   const aud = datos(await A('auditoria', {}));
   cierto(aud.filas.some((a) => a.accion === 'cancelar-compra'), 'sin auditoría');
 });
-await prueba('eliminar producto con compras lo archiva', async () => { const r = datos(await A('productos.eliminar', { id: prod.id })); cierto(r.archivado); });
 await prueba('eliminar foto en uso pide confirmación', async () => { const r = datos(await A('fotos.estado', { id: foto.id, estado: 'eliminada' })); cierto(r.advertencia && r.usos.length >= 1); });
+await prueba('eliminar producto con compras: desaparece y la compra conserva su nombre', async () => {
+  datos(await A('productos.eliminar', { id: prod.id }));
+  const todos = datos(await A('productos.listar', { estado: 'todos', lim: 100 })).filas;
+  cierto(!todos.some((x) => x.id === prod.id), 'sigue en el catálogo');
+  const v = datos(await A('clientes.ver', { id: cliA.id }));
+  cierto(v.compras.some((c) => c.lineas.some((l) => l.nombre === prod.nombre)), 'la compra perdió el producto');
+});
 await prueba('reportes con filtro de fechas', async () => {
   const r = datos(await A('reportes', { desde: new Date(Date.now() - 86400e3).toISOString(), hasta: new Date(Date.now() + 86400e3).toISOString() }));
   cierto(r.clientesNuevos === 3 && r.puntosCanjeados === 160, JSON.stringify([r.clientesNuevos, r.puntosCanjeados]));
@@ -327,6 +333,42 @@ await prueba('eliminar cliente libera sus números y rechaza sus solicitudes', a
   falla(await get({ accion: 'portal', t: e.token }), /enlace|acceso/i);
   const lc = datos(await A('clientes.listar', {})); const arr = Array.isArray(lc) ? lc : Object.values(lc).find(Array.isArray);
   cierto(arr && !arr.some((c) => c.id === e.id), 'sigue en la lista');
+});
+
+await prueba('eliminar sorteo: sale de listas y portal, devuelve puntos', async () => {
+  const f = datos(await A('clientes.guardar', { nombre: 'Fina Prueba', telefono: '2289990003' }));
+  datos(await A('puntos.ajuste', { clienteId: f.id, puntos: 30, concepto: 'Para canje' }));
+  const s2 = datos(await A('sorteos.guardar', { titulo: 'Rifa a borrar', premios: ['Taza'], totalBoletos: 20, costoPuntos: 10, canjeModo: 'directo', fechaSorteo: new Date(Date.now() + 3600e3).toISOString() }));
+  datos(await A('sorteos.estado', { id: s2.id, estado: 'publicado' }));
+  datos(await A('canjes.crear', { clienteId: f.id, sorteoId: s2.id, numeros: ['01', '02'] }));
+  cierto(datos(await get({ accion: 'portal', t: f.token })).puntos.saldo === 10, 'canje no cobró');
+  const r = datos(await A('sorteos.eliminar', { id: s2.id }));
+  cierto(r.boletosCancelados === 2 && r.puntosReintegrados === 20, JSON.stringify(r));
+  cierto(!datos(await A('sorteos.listar', {})).some((x) => x.id === s2.id), 'sigue en la lista');
+  const pf = datos(await get({ accion: 'portal', t: f.token }));
+  cierto(!pf.sorteos.some((x) => x.id === s2.id) && !pf.boletos.length && pf.puntos.saldo === 30, 'portal: ' + JSON.stringify([pf.sorteos.length, pf.boletos.length, pf.puntos.saldo]));
+  const fin = datos(await A('sorteos.listar', {})).find((x) => x.resultado);
+  datos(await A('sorteos.eliminar', { id: fin.id }));
+  cierto(!datos(await A('sorteos.listar', {})).some((x) => x.id === fin.id), 'sorteo realizado sigue en la lista');
+});
+await prueba('eliminar compra: quita puntos y boletos y sale de listas', async () => {
+  const g = datos(await A('clientes.guardar', { nombre: 'Gaby Prueba', telefono: '2289990004' }));
+  const c = datos(await post('compras.registrar', { clienteId: g.id, items: [{ nombre: 'Vaso', cantidad: 1, precio: 300 }] }, S, op())).compra;
+  cierto(c.puntos > 0, 'la compra no dio puntos');
+  const r = datos(await A('compras.eliminar', { id: c.id, motivo: 'Error de captura' }));
+  cierto(r.puntosRevertidos === c.puntos, 'revertidos ' + r.puntosRevertidos);
+  const v = datos(await A('clientes.ver', { id: g.id }));
+  cierto(!v.compras.length && v.cliente.saldo === 0, 'cliente: ' + JSON.stringify([v.compras.length, v.cliente.saldo]));
+  cierto(!datos(await A('compras.listar', { clienteId: g.id })).total, 'sigue en compras');
+  cierto(!datos(await get({ accion: 'portal', t: g.token })).compras.length, 'sigue en el portal');
+});
+await prueba('eliminar empleado: ya no entra y sale de la lista; la administradora no se elimina', async () => {
+  const us = datos(await A('usuarios.listar', {}));
+  const lupita = us.find((u) => u.usuario === 'lupita'), admin = us.find((u) => u.rol === 'admin');
+  datos(await A('usuarios.eliminar', { id: lupita.id }));
+  cierto(!datos(await A('usuarios.listar', {})).some((u) => u.id === lupita.id), 'sigue en la lista');
+  falla(await post('acceso.login', { usuario: 'lupita', clave: 'cualquier-cosa-123' }));
+  falla(await A('usuarios.eliminar', { id: admin.id }), /no se puede eliminar/);
 });
 
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
