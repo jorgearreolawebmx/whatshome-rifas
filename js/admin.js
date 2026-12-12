@@ -90,9 +90,9 @@
   }
 
   /* ---------------- estructura de la app ---------------- */
-  var NAV = [['inicio', 'Inicio', 'inicio'], ['clientes', 'Clientes', 'clientes'], ['vender', 'Vender', 'mas2', 'principal'], ['productos', 'Catálogo', 'tienda'], ['mas', 'Más', 'mas']];
+  var NAV = [['inicio', 'Inicio', 'inicio'], ['clientes', 'Clientes', 'clientes'], ['vender', 'Vender', 'mas2', 'principal'], ['sorteos', 'Sorteos', 'sorteo'], ['mas', 'Más', 'mas']];
   A.MODULOS = [
-    ['puntos', 'Puntos', 'puntos', 'puntos'], ['canjes', 'Canjes y boletos', 'boleto', 'canjes'], ['sorteos', 'Sorteos', 'sorteo', 'sorteos'], ['promociones', 'Promociones', 'promo', 'promociones'],
+    ['productos', 'Catálogo', 'tienda', 'productos'], ['puntos', 'Puntos', 'puntos', 'puntos'], ['canjes', 'Canjes y boletos', 'boleto', 'canjes'], ['sorteos', 'Sorteos', 'sorteo', 'sorteos'], ['promociones', 'Promociones', 'promo', 'promociones'],
     ['anuncios', 'Anuncios', 'anuncio', 'anuncios'], ['actividades', 'Actividades', 'actividad', 'actividades'], ['fotos', 'Fotografías', 'galeria', 'fotos'], ['compras', 'Compras', 'bolsa', 'compras'],
     ['reportes', 'Reportes', 'reporte', 'reportes'], ['ajustes', 'Configuración', 'ajustes', 'inicio'], ['auditoria', 'Respaldos y auditoría', 'respaldo', 'auditoria']
   ];
@@ -195,10 +195,11 @@
       var acc = [['cliente-nuevo', 'Nuevo cliente', 'clientes'], ['vender', 'Registrar compra', 'bolsa'], ['producto-nuevo', 'Nuevo producto', 'tienda'], ['promo-nueva', 'Nueva promoción', 'promo'], ['anuncio-nuevo', 'Nuevo anuncio', 'anuncio'], ['fotos-nuevas', 'Agregar fotos', 'foto']];
       A.vista().innerHTML =
         (r.canjesPendientes ? '<button class="tarjeta roja fila" style="width:100%;border:0;text-align:left;margin-bottom:12px" data-ir="canjes">' + W.icono('boleto') + '<span class="crece"><b>' + r.canjesPendientes + ' solicitud' + (r.canjesPendientes > 1 ? 'es' : '') + ' de canje</b><br><span class="small">Toca para aprobar o rechazar</span></span></button>' : '') +
+        (A.puede('sorteos') ? '<button class="btn rojo bloque" style="margin:0 0 14px;min-height:58px;font-size:1.05rem" data-rapida="sorteo-nuevo">' + W.icono('sorteo') + ' Nueva rifa / sorteo</button>' : '') +
         '<div class="kpis"><div class="kpi"><b>' + W.num(r.clientes) + '</b><span>Clientes activos</span></div><div class="kpi"><b>' + W.dinero(r.ventasMes) + '</b><span>Ventas del mes</span></div><div class="kpi"><b>' + W.num(r.comprasMes) + '</b><span>Compras del mes</span></div><div class="kpi"><b>' + W.num(r.puntosCirculacion) + '</b><span>Puntos de clientes</span></div></div>' +
         '<div class="seccion"><h2>Acciones rápidas</h2></div><div class="grid2">' + acc.map(function (a) { return '<button class="btn claro" style="justify-content:flex-start" data-rapida="' + a[0] + '">' + W.icono(a[2]) + esc(a[1]) + '</button>'; }).join('') + '</div>' +
-        '<div class="seccion"><h2>Sorteos en curso</h2><button data-ir="sorteos">Ver todos</button></div>' +
-        (r.sorteos.length ? r.sorteos.map(function (s) { return '<div class="tarjeta oscura" style="margin-bottom:10px"><div class="fila sep"><b>' + esc(s.titulo) + '</b>' + A.chipEstado(s.estado) + '</div><p class="small" style="opacity:.8;margin:4px 0 0">' + W.num(s.asignados) + ' de ' + W.num(s.totalBoletos) + ' boletos asignados · ' + W.fecha(s.fechaSorteo, true) + '</p>' + W.cuentaHtml(s.fechaSorteo) + '</div>'; }).join('') : '<div class="tarjeta plana">' + W.vacioHtml('Sin sorteos activos', 'Crea uno en Más → Sorteos.') + '</div>') +
+        '<div class="seccion"><h2>Sorteos en curso</h2><button data-ir="sorteos">Ver y editar todos</button></div>' +
+        (r.sorteos.length ? r.sorteos.map(function (s) { return '<div class="tarjeta oscura" style="margin-bottom:10px;cursor:pointer" data-ir="sorteos"><div class="fila sep"><b>' + esc(s.titulo) + '</b>' + A.chipEstado(s.estado) + '</div><p class="small" style="opacity:.8;margin:4px 0 0">' + W.num(s.asignados) + ' de ' + W.num(s.totalBoletos) + ' boletos asignados · ' + W.fecha(s.fechaSorteo, true) + '</p>' + W.cuentaHtml(s.fechaSorteo) + '</div>'; }).join('') : '<div class="tarjeta plana">' + W.vacioHtml('Sin sorteos activos', 'Toca “Nueva rifa / sorteo” para crear la primera.') + '</div>') +
         '<div class="seccion"><h2>Publicado ahora</h2></div><div class="kpis"><div class="kpi"><b>' + r.publicaciones.productos + '</b><span>Productos</span></div><div class="kpi"><b>' + r.publicaciones.promociones + '</b><span>Promociones</span></div><div class="kpi"><b>' + r.publicaciones.anuncios + '</b><span>Anuncios</span></div><div class="kpi"><b>' + r.publicaciones.actividades + '</b><span>Actividades</span></div></div>' +
         '<div class="seccion"><h2>Últimas compras</h2><button data-ir="compras">Ver todas</button></div>' +
         (r.ultimasCompras.length ? '<div class="lista">' + r.ultimasCompras.map(function (c) { return '<div class="item"><span class="crece"><b>' + esc(c.cliente) + '</b><br><span class="small muted">' + W.fecha(c.fecha, true) + '</span></span><span class="centro"><b>' + W.dinero(c.total) + '</b><br><span class="small muted">+' + W.num(c.puntos) + ' pts</span></span></div>'; }).join('') + '</div>' : '<div class="tarjeta plana">' + W.vacioHtml('Sin compras todavía', 'Registra la primera con el botón Vender.') + '</div>') +
@@ -207,7 +208,8 @@
         var b = ev.target.closest('[data-ir]'); if (b) return A.ir(b.dataset.ir);
         var q = ev.target.closest('[data-rapida]'); if (!q) return;
         var k = q.dataset.rapida;
-        if (k === 'cliente-nuevo') A.editarCliente(null).then(function (c) { if (c) A.ir('cliente/' + c.id); });
+        if (k === 'sorteo-nuevo') A.editarSorteo(null, function () { setTimeout(function () { A.ir('sorteos'); }, 400); });
+        else if (k === 'cliente-nuevo') A.editarCliente(null).then(function (c) { if (c) A.ir('cliente/' + c.id); });
         else if (k === 'vender') A.ir('vender');
         else if (k === 'producto-nuevo') A.editarProducto(null);
         else if (k === 'promo-nueva') A.editarPublicacion('promociones', null);

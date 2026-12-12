@@ -292,18 +292,19 @@
     A.vista().innerHTML = W.cargandoHtml();
     var cargar = function () {
       return W.api('sorteos.listar', {}).then(function (r) {
-        A.vista().innerHTML = r.length ? r.map(function (s, i) {
+        A.vista().innerHTML = '<button class="btn rojo bloque" style="margin-bottom:14px;min-height:56px" data-nuevo-sorteo>' + W.icono('mas2') + ' Nueva rifa / sorteo</button>' + (r.length ? r.map(function (s, i) {
           var porcentaje = s.totalBoletos ? Math.round(s.asignados / s.totalBoletos * 100) : 0;
           return '<button class="tarjeta" style="width:100%;border:0;text-align:left;margin-bottom:12px;display:block" data-i="' + i + '"><div class="fila sep"><h3>' + esc(s.titulo) + '</h3>' + A.chipEstado(s.estado) + '</div>' +
             '<p class="small muted" style="margin:4px 0 8px">' + W.fecha(s.fechaSorteo, true) + ' · ' + esc(s.premios.join(', ')) + '</p><div class="barra"><i style="width:' + porcentaje + '%"></i></div><p class="tiny muted" style="margin:6px 0 0">' + W.num(s.asignados) + ' de ' + W.num(s.totalBoletos) + ' boletos · ' + s.participantes + ' participantes' + (s.costoPuntos ? ' · ' + s.costoPuntos + ' pts por boleto' : '') + '</p>' +
             (s.estado === 'publicado' || s.estado === 'pausado' ? W.cuentaHtml(s.fechaSorteo) : '') + (s.resultado ? '<p class="small" style="margin:10px 0 0">🏆 ' + s.resultado.ganadores.map(function (g) { return esc(g.premio) + ': <b>' + esc(g.numero) + '</b> ' + esc(g.nombre); }).join(' · ') + '</p>' : '') + '</button>';
-        }).join('') : W.vacioHtml('Sin sorteos', 'Crea el primero con el botón de abajo.');
-        A.vista().onclick = function (ev) { var b = ev.target.closest('[data-i]'); if (b && r[b.dataset.i]) detalleSorteo(r[b.dataset.i], cargar); };
+        }).join('') : W.vacioHtml('Sin sorteos', 'Toca “Nueva rifa / sorteo” para crear el primero.'));
+        A.vista().onclick = function (ev) { if (ev.target.closest('[data-nuevo-sorteo]')) return editarSorteo(null, cargar); var b = ev.target.closest('[data-i]'); if (b && r[b.dataset.i]) detalleSorteo(r[b.dataset.i], cargar); };
       });
     };
     A.fab('Nuevo sorteo', 'mas2', function () { editarSorteo(null, cargar); });
     return cargar();
   };
+  A.editarSorteo = function (s, alGuardar) { editarSorteo(s, alGuardar); };
   function editarSorteo(s, alGuardar) {
     s = s || { premios: [], canjeModo: 'aprobacion', totalBoletos: 500, costoPuntos: 100 };
     var foto = s.foto || null;
